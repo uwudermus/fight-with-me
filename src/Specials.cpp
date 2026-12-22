@@ -98,15 +98,16 @@ namespace FWM::Specials
 		}
 
 
-		// The one of the five specials a path has slotted, if any (two can never both be).
-		Special CarriedSpecial(const PathsLink::Kit& a_kit)
+		// The specials they carry, in slot order: a hybrid can have several.
+		std::vector<Special> CarriedSpecials(const PathsLink::Kit& a_kit)
 		{
+			std::vector<Special> out;
 			for (const auto ability : a_kit.slots) {
 				if (const auto special = Paths::SpecialFor(ability); special != Special::kNone) {
-					return special;
+					out.push_back(special);
 				}
 			}
-			return Special::kNone;
+			return out;
 		}
 
 		// --- Weak Will: attackers lose the force behind their attacks --------
@@ -496,7 +497,7 @@ namespace FWM::Specials
 			if (!member.CanTakeRole()) {
 				continue;
 			}
-			const bool asked = member.specialRequested;
+			bool       asked = member.specialRequested;
 			auto       answer = [&](std::string_view a_text, bool a_done = false) {
 				if (asked) {
 					member.specialRequested = false;
@@ -514,14 +515,23 @@ namespace FWM::Specials
 			if (!orders) {
 				continue;
 			}
-			// On a path, the special is whichever of them the path has slotted, if any.
+			// On a path, every special they carry; without one, the role's own.
 			const auto kit = PathsLink::KitOf(member.id, orders->role);
-			const auto special = kit.tree ? CarriedSpecial(kit) : SpecialOf(orders->role);
+			const auto specials = kit.tree ? CarriedSpecials(kit) : std::vector<Special>{ SpecialOf(orders->role) };
 			member.guardFor = 0.0f;
-			if (special == Special::kNone) {
+			const auto wanted = member.specialAsked;
+			if (asked && std::none_of(specials.begin(), specials.end(), [&](Special a_special) {
+					return a_special != Special::kNone && (wanted == Paths::Ability::kNone || Paths::AbilityOf(a_special) == wanted);
+				})) {
 				answer(Tr("They carry no special ability right now."));
 				continue;
 			}
+			for (const auto special : specials) {
+			if (special == Special::kNone) {
+				continue;
+			}
+			const auto which = static_cast<std::size_t>(special);
+			asked = member.specialRequested && (wanted == Paths::Ability::kNone || Paths::AbilityOf(special) == wanted);
 			if (!asked && (!settings.specials || !PathsLink::AutoOn(*orders, kit, Paths::AbilityOf(special)))) {
 				continue;
 			}
@@ -529,8 +539,8 @@ namespace FWM::Specials
 				answer(Tr("Specials are switched off (Battle plan settings)."));
 				continue;
 			}
-			if (member.specialReady > 0.0f) {
-				answer(Trf("Not yet: ready in {:.0f} s.", std::ceil(member.specialReady)));
+			if (member.specialReady[which] > 0.0f) {
+				answer(Trf("Not yet: ready in {:.0f} s.", std::ceil(member.specialReady[which])));
 				continue;
 			}
 			if (actor->AsActorState()->IsBleedingOut()) {
@@ -568,8 +578,9 @@ namespace FWM::Specials
 			answer(result.text.empty() ? std::string(Tr("Nothing to do right now.")) : result.text, result.done);
 			if (result.done) {
 				Abilities::Used(member.id, actor.get(), Paths::AbilityOf(special), asked);
-				member.specialCooldown = kit.tree ? kit.Cooldown(Paths::AbilityOf(special)) : Cooldown(special);
-				member.specialReady = member.specialCooldown;
+				member.specialCooldown[which] = kit.tree ? kit.Cooldown(Paths::AbilityOf(special)) : Cooldown(special);
+				member.specialReady[which] = member.specialCooldown[which];
+			}
 			}
 		}
 	}

@@ -1572,6 +1572,12 @@ int main()
         CHECK(Allows(a.pools[0],101) && !Allows(a.pools[0],200));
         CHECK(Allows({},999));
         Saved empty{42,{}};CHECK(Decode(Encode({empty}))[0].pools==Pools{});
+        // Bow and steel: near means steel, far means the bow, and in between nothing changes.
+        CHECK(SwapFor(true,200,99,true)==Swap::ToSteel && SwapFor(true,600,99,true)==Swap::None);
+        CHECK(SwapFor(false,1500,99,true)==Swap::ToBow && SwapFor(false,600,99,true)==Swap::None);
+        CHECK(SwapFor(true,200,1,true)==Swap::None && SwapFor(false,1500,1,true)==Swap::None);
+        CHECK(SwapFor(true,1500,0,false)==Swap::ToSteel && SwapFor(false,1500,99,false)==Swap::None);
+        CHECK(SwapFor(true,-1,99,true)==Swap::None);
         CHECK(BattleRole(WeaponKind::TwoHanded,Role::kTank,false)==Role::kTank);
         CHECK(BattleRole(WeaponKind::TwoHanded,Role::kFighter,false)==Role::kBruiser);
         CHECK(BattleRole(WeaponKind::OneHanded,Role::kMage,true)==Role::kTank);

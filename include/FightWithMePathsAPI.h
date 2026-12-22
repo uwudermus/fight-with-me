@@ -10,11 +10,12 @@
 
 namespace FightWithMePathsAPI
 {
-	inline constexpr std::uint32_t INTERFACE_VERSION = 6;
+	inline constexpr std::uint32_t INTERFACE_VERSION = 7;  // 7: hybrids (the shared loadout, shifted vitals)
 
 	inline constexpr std::uint32_t kRoles = 7;   // Fighter, Tank, Healer, Bruiser, Archer, Mage
 	inline constexpr std::uint32_t kNodes = 15;  // per path, in FWM::Paths order
 	inline constexpr std::uint32_t kSlots = 2;
+	inline constexpr std::uint32_t kLoadout = 3;  // carried in all, from any path but the Skald's
 
 	// A copy of one companion's progress.
 	struct Record
@@ -26,6 +27,8 @@ namespace FightWithMePathsAPI
 		std::int32_t  earned;                 // points earned in all, by this companion alone
 		std::int32_t  spent;                  // points spent on every path, bonus points included
 		std::uint16_t bonus[kRoles];          // points put straight into each path's bonus
+		std::uint8_t  loadout[kLoadout];      // FWM::Paths::Ability values
+		std::int32_t  shift[3];               // health, magicka, stamina moved between them
 	};
 
 	inline constexpr std::uint16_t kUnlimitedFlag = 1;
@@ -138,6 +141,10 @@ namespace FightWithMePathsAPI
 		virtual void Adopt(void* a_serialization, std::uint32_t a_type, std::uint32_t a_version, const std::uint8_t* a_data, std::uint32_t a_size) = 0;
 		// Render thread, inside the plan's window, once a frame while the plan is open.
 		virtual void DrawInPlan(Plan* a_plan) = 0;
+		// Hybrids: an ability from any path but the Skald's into one of the shared slots.
+		virtual Result EquipAny(std::uint32_t a_actor, std::uint32_t a_slot, std::uint32_t a_ability) = 0;
+		// What is moved between their health, magicka and stamina. Must add up to nothing.
+		virtual bool SetShift(std::uint32_t a_actor, std::int32_t a_health, std::int32_t a_magicka, std::int32_t a_stamina) = 0;
 	};
 }
 

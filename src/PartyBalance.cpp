@@ -56,7 +56,10 @@ namespace FWM::PartyBalance
         const auto old = state.load(std::memory_order_acquire);
         next->share = !cfg.partyBalance || next->followers.size() <= 1 ? 1.0f :
             (old ? PartyBalancePolicy::Ease(old->share, next->target, dt) : next->target);
-        if (!old || old->followers != next->followers || old->enemies != next->enemies || old->target != next->target)
+        // Said when it changes something in a fight, not every frame around one.
+        static std::pair<std::size_t, int> said{};
+        const std::pair now{ next->followers.size(), next->enemies };
+        if (!next->followers.empty() && now != std::exchange(said, now))
             Log::Info("[PartyBalance] {} fighting followers, {} nearby enemies: target {:.0f}% outgoing damage (now {:.0f}%)."sv,
                 next->followers.size(), next->enemies, next->target * 100, next->share * 100);
         state.store(std::move(next), std::memory_order_release);

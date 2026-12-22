@@ -437,7 +437,7 @@ float Raise(RE::Actor* actor,RE::ActorValue value,float fraction,std::uint16_t s
 }
 bool Waiting(RE::FormID id){
     if(auto* player=RE::PlayerCharacter::GetSingleton();player&&id==player->GetFormID()&&player->GetVoiceRecoveryTime()>1.f)return true;
-    if(const auto* member=Party::Find(id);member&&(member->tauntReady>1||member->healReady>1||member->rejuvenateReady>1||member->specialReady>1))return true;
+    if(const auto* member=Party::Find(id);member&&(member->tauntReady>1||member->healReady>1||member->rejuvenateReady>1||std::any_of(member->specialReady.begin(),member->specialReady.end(),[](float left){return left>1;})))return true;
     for(std::size_t i=1;i<Paths::kAbilityCount;++i){const auto ability=static_cast<Paths::Ability>(i);if(!IsSong(ability)&&Arts::ClockOf(id,ability).ready>1)return true;}
     return false;
 }
@@ -500,7 +500,7 @@ void ApplyListener(Performance& p,Listener& listener,RE::Actor* who){
             member->tauntReady=std::max(0.f,member->tauntReady-cut);
             member->healReady=std::max(0.f,member->healReady-cut);
             member->rejuvenateReady=std::max(0.f,member->rejuvenateReady-cut);
-            member->specialReady=std::max(0.f,member->specialReady-cut);
+            for(auto& left:member->specialReady)left=std::max(0.f,left-cut);
         }
     }
     if(p.song==Song::Hollow){

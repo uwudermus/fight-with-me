@@ -424,6 +424,12 @@ namespace FWM::Leveling
 		return progress;
 	}
 
+	Vitals::Own Given(RE::FormID a_id)
+	{
+		const auto it = records.find(a_id);
+		return it != records.end() && it->second.applied ? Vitals::Own{ it->second.grown[0], it->second.grown[1], it->second.grown[2] } : Vitals::Own{};
+	}
+
 	std::vector<Badge> Badges()
 	{
 		const std::scoped_lock guard(badgeLock);

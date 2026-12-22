@@ -131,7 +131,7 @@ void Tick(float dt){
  std::erase_if(guards,[dt](GuardState& g){auto a=g.actor.get();g.left-=dt;g.retry-=dt;
   const auto* member=a?Party::Find(a->GetFormID()):nullptr;
   const auto* orders=a?Party::FindOrders(a->GetFormID()):nullptr;
-  if(!Settings::Get().enabled||!Usable(a.get())||!member||!member->CanTakeRole()||!orders||orders->role!=g.role||a->GetParentCell()!=g.cell||a->IsInRagdollState()||g.left<=0||(!a->IsInCombat()&&!PathsLink::Unlimited(a->GetFormID()))){Lower(g);return true;}
+  if(!Settings::Get().enabled||!Usable(a.get())||!member||!member->CanTakeRole()||!orders||a->GetParentCell()!=g.cell||a->IsInRagdollState()||g.left<=0||(!a->IsInCombat()&&!PathsLink::Unlimited(a->GetFormID()))){Lower(g);return true;}
   const bool blocking=a->IsBlocking(),busy=a->IsAttacking()||!a->AsActorState()->IsWeaponDrawn();
   if(!blocking&&!busy&&g.retry<=0){a->NotifyAnimationGraph("blockStart");g.retry=.2f;}
   // Announced once the guard is really up, so a guard that never comes is never called out.

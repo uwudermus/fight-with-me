@@ -151,7 +151,7 @@ void Tick(float dt){
  std::unordered_map<const RE::bhkCharacterController*,Motion> next;std::unordered_map<RE::FormID,float> protectedNow;
  std::erase_if(steps,[&](Step& s){auto actor=s.actor.get();s.age+=dt;
   if(!Settings::Get().enabled||!Settings::Get().specials||!Usable(actor.get())||actor->GetParentCell()!=s.cell||!s.cell->IsAttached()||s.age>=std::max(s.duration,WindstepFx::VisualSeconds(s.rank))){Finish(s);return true;}
-  if(!s.debug){const auto* orders=Party::FindOrders(s.id);if(!orders||orders->role!=Role::kArcher||!PathsLink::KitOf(s.id,Role::kArcher).Carries(Paths::Ability::kPinningShot)){Finish(s);return true;}}
+  if(!s.debug){const auto* orders=Party::FindOrders(s.id);if(!orders||!PathsLink::KitOf(s.id,orders->role).Carries(Paths::Ability::kPinningShot)){Finish(s);return true;}}
   if(s.age<WindstepFx::kTravel+.08f){
    if(!CanMove(actor.get())||s.age>=WindstepFx::kTravel)s.stopped=true;
    const float travelled=(actor->GetPosition()-s.origin).Dot(s.direction);const float remaining=s.reach-travelled;

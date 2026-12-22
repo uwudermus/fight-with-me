@@ -20,7 +20,7 @@ namespace FWM::PathsLink
 	{
 		Role                                     role{ Role::kFighter };
 		bool                                     tree{ false };  // from a path; otherwise each role's own abilities, by level
-		std::array<Paths::Ability, Paths::kSlots> slots{};
+		std::array<Paths::Ability, Paths::kLoadout> slots{};  // the shared three, or a Skald's songs
 		const Paths::Record*                     record{ nullptr };
 
 		[[nodiscard]] bool Carries(Paths::Ability a_ability) const;
@@ -83,7 +83,10 @@ namespace FWM::PathsLink
 	Outcome Learn(RE::FormID a_id, Role a_role, std::size_t a_node);
 	Outcome Forget(RE::FormID a_id, Role a_role, std::size_t a_node);
 	Outcome Reset(RE::FormID a_id, Role a_role);
-	Outcome Equip(RE::FormID a_id, Role a_role, std::size_t a_slot, Paths::Ability a_ability);
+	Outcome Equip(RE::FormID a_id, Role a_role, std::size_t a_slot, Paths::Ability a_ability);  // a Skald's own slots, or the shared ones
+	// Points between their health, magicka and stamina; and everything back where it was.
+	Outcome Shift(RE::FormID a_id, const Vitals::Own& a_own, Vitals::Vital a_from, Vitals::Vital a_to, int a_points);
+	Outcome Unshift(RE::FormID a_id);
 	// A leftover point into a mastered path's bonus, while it still raises it (a_room more), and
 	// one back out. The companion's own points, on their own path.
 	Outcome Invest(RE::FormID a_id, Role a_role, int a_room);

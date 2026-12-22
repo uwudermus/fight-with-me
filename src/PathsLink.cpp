@@ -44,6 +44,10 @@ namespace FWM::PathsLink
 				}
 				out.bonus[r] = a_in.bonus[r];
 			}
+			for (std::size_t s = 0; s < Paths::kLoadout; ++s) {
+				out.loadout[s] = a_in.loadout[s] < Paths::kAbilityCount ? static_cast<Paths::Ability>(a_in.loadout[s]) : Paths::Ability::kNone;
+			}
+			out.shift = { a_in.shift[0], a_in.shift[1], a_in.shift[2] };
 			out.peak = a_in.peak;
             out.skaldUnlocked=(a_in.flags & FightWithMePathsAPI::kSkaldUnlockedFlag)!=0;
 			return out;
@@ -148,12 +152,12 @@ namespace FWM::PathsLink
 
 	int Kit::Rank(Paths::Perk a_perk) const
 	{
-		return tree && record ? Paths::Rank(*record, role, a_perk) : 0;
+		return tree && record ? Paths::RankAnywhere(*record, a_perk) : 0;  // bought is bought, whatever role they play
 	}
 
 	int Kit::Rank(Paths::Ability a_ability) const
 	{
-		return tree && record ? Paths::Rank(*record, role, a_ability) : 0;
+		return tree && record ? Paths::RankAnywhere(*record, a_ability) : 0;
 	}
 
 	float Kit::Value(Paths::Perk a_perk) const
@@ -168,7 +172,8 @@ namespace FWM::PathsLink
 
 	float Kit::Cooldown(Paths::Ability a_ability) const
 	{
-		return tree && record ? Paths::Cooldown(*record, role, a_ability) : 0.0f;
+		const auto home = Paths::HomeOf(a_ability);
+		return tree && record && home != Role::kCount ? Paths::Cooldown(*record, home, a_ability) : 0.0f;
 	}
 
 	bool AutoOn(const Orders& a_orders, const Kit& a_kit, Paths::Ability a_ability)
@@ -199,9 +204,7 @@ namespace FWM::PathsLink
 		if (DebugCasting(a_id)) return *debugKit;
 		Kit kit;
 		kit.role = a_role;
-        const auto* member=Party::Find(a_id);
-        const bool bruiserMissing=a_role==Role::kBruiser && (member && member->arsenalKnown ? !member->arsenal.twoHanded : Party::LackFor(a_id,a_role)!=Lack::kNothing);
-        if (!Party::CanHaveRole(a_id) || bruiserMissing) { kit.tree = true; return kit; }
+        if (!Party::CanHaveRole(a_id)) { kit.tree = true; return kit; }
 		if (!api) {
 			return kit;
 		}
@@ -211,7 +214,13 @@ namespace FWM::PathsLink
 		}
 		kit.tree = true;
 		kit.record = &progress->record;
-		kit.slots = progress->record.slots[static_cast<std::size_t>(a_role)];
+		if (a_role == Role::kSkald) {
+			// Both hands on the lute: a Skald sings, and carries nothing else.
+			const auto& songs = progress->record.slots[static_cast<std::size_t>(a_role)];
+			std::copy(songs.begin(), songs.end(), kit.slots.begin());
+		} else {
+			kit.slots = progress->record.loadout;
+		}
 		return kit;
 	}
 
@@ -276,7 +285,6 @@ namespace FWM::PathsLink
 	Outcome Learn(RE::FormID a_id, Role a_role, std::size_t a_node)
 	{
 		if (static_cast<std::size_t>(a_role)>=Paths::kRoles || (a_node>=Paths::kNodes && !(a_role==Role::kSkald && a_node==Paths::kNodes))) return {false, std::string(Tr("Invalid perk."))};
-        if (!Unlimited(a_id) && a_role == Role::kBruiser && Party::LackFor(a_id, a_role) != Lack::kNothing) return {false, std::string(Tr("Requires a two-handed melee weapon in inventory."))};
         if (!Party::CanHaveRole(a_id)) return { false, std::string(Tr("Roles are unavailable for creature companions and summons.")) };
 		if (!api) {
 			return { false, std::string(Tr("Path of the Companions is not installed.")) };
@@ -332,19 +340,54 @@ namespace FWM::PathsLink
 
 	Outcome Equip(RE::FormID a_id, Role a_role, std::size_t a_slot, Paths::Ability a_ability)
 	{
-        if (!Unlimited(a_id) && a_role == Role::kBruiser && Party::LackFor(a_id, a_role) != Lack::kNothing) return {false, std::string(Tr("Requires a two-handed melee weapon in inventory."))};
         if (!Party::CanHaveRole(a_id)) return { false, std::string(Tr("Roles are unavailable for creature companions and summons.")) };
 		if (!api) {
 			return { false, std::string(Tr("Path of the Companions is not installed.")) };
 		}
-		const auto result = api->Equip(a_id, static_cast<std::uint32_t>(a_role), static_cast<std::uint32_t>(a_slot), static_cast<std::uint32_t>(a_ability));
+		const auto result = a_role == Role::kSkald ?
+			api->Equip(a_id, static_cast<std::uint32_t>(a_role), static_cast<std::uint32_t>(a_slot), static_cast<std::uint32_t>(a_ability)) :
+			api->EquipAny(a_id, static_cast<std::uint32_t>(a_slot), static_cast<std::uint32_t>(a_ability));
 		Read(a_id);
 		return Answered(result, Trf("{} carries {} into a fight.", NameOf(a_id), Tr(Paths::Info(a_ability).name)));
 	}
 
+	namespace
+	{
+		std::string_view VitalName(Vitals::Vital a_vital)
+		{
+			return a_vital == Vitals::Vital::kHealth ? Tr("health") : a_vital == Vitals::Vital::kMagicka ? Tr("magicka") : Tr("stamina");
+		}
+	}
+
+	Outcome Shift(RE::FormID a_id, const Vitals::Own& a_own, Vitals::Vital a_from, Vitals::Vital a_to, int a_points)
+	{
+		const auto* progress = api ? ReadNow(a_id) : nullptr;
+		if (!progress) {
+			return { false, std::string(Tr("Companion unavailable.")) };
+		}
+		auto       shift = progress->record.shift;
+		const auto moved = Vitals::Move(a_own, shift, a_from, a_to, a_points);
+		if (moved <= 0) {
+			return { false, Trf("No more {} to take.", VitalName(a_from)) };
+		}
+		if (!api->SetShift(a_id, shift.health, shift.magicka, shift.stamina)) {
+			return { false, std::string(Tr("Companion unavailable.")) };
+		}
+		Read(a_id);
+		return { true, Trf("{}: {} from {} to {}.", NameOf(a_id), moved, VitalName(a_from), VitalName(a_to)) };
+	}
+
+	Outcome Unshift(RE::FormID a_id)
+	{
+		if (!api || !api->SetShift(a_id, 0, 0, 0)) {
+			return { false, std::string(Tr("Companion unavailable.")) };
+		}
+		Read(a_id);
+		return { true, Trf("{}'s vitals are their own again.", NameOf(a_id)) };
+	}
+
 	Outcome Invest(RE::FormID a_id, Role a_role, int a_room)
 	{
-        if (!Unlimited(a_id) && a_role == Role::kBruiser && Party::LackFor(a_id, a_role) != Lack::kNothing) return {false, std::string(Tr("Requires a two-handed melee weapon in inventory."))};
         if (!Party::CanHaveRole(a_id)) return { false, std::string(Tr("Roles are unavailable for creature companions and summons.")) };
 		if (!api) {
 			return { false, std::string(Tr("Path of the Companions is not installed.")) };

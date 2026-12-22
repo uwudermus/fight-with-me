@@ -1,6 +1,7 @@
 #include "FWM/Loadouts.h"
 #include "FWM/Party.h"
 #include "FWM/Game.h"
+#include "FWM/Enemies.h"
 #include "FWM/Text.h"
 #include "FWM/Log.h"
 #include "FWM/AbilityLink.h"
@@ -11,7 +12,8 @@
 #endif
 namespace FWM::Loadouts {
 namespace {std::unordered_map<RE::FormID,Pools> saved;
-struct BattleKit { LoadoutPolicy::BattleChoice choice; Orders orders; };
+struct BattleKit { LoadoutPolicy::BattleChoice choice; Orders orders; RE::FormID bow{}, steel{}, steelShield{}; std::uint64_t swappedAt{};
+ bool Hybrid() const {return bow && steel;} };
 std::unordered_map<RE::FormID,BattleKit> battles;
 struct Eligible {Pools pools; Role role{Role::kCount}; std::uint64_t at{}; int level{}; bool anySpell{};};
 std::unordered_map<RE::FormID,Eligible> eligible;
@@ -63,7 +65,8 @@ Pools Effective(RE::FormID actor) {
 }
 const Orders* BattleOrders(RE::FormID actor,const Orders& base) {
  auto it=battles.find(actor);if(it==battles.end() || !it->second.choice.weapon)return nullptr;
- if(AbilityLink::LoadoutMask(base.role))return nullptr; // assigned path wins over the rolled weapon
+ // The assigned path wins over the rolled weapon, but someone with both fights as what they hold.
+ if(!it->second.Hybrid() && AbilityLink::LoadoutMask(base.role))return nullptr;
  it->second.orders=base;it->second.orders.role=it->second.choice.role;
  if(base.role!=it->second.orders.role)it->second.orders=Retask(base,it->second.orders.role);
  return &it->second.orders;
@@ -95,8 +98,46 @@ void BeginBattle(RE::Actor* actor,const Orders& orders) {
  if(kit.choice.Lock(weapon?weapon->GetFormID():0,shield,kind,orders.role,AbilityLink::LoadoutMask(orders.role).has_value())) {
   checked.erase(id);
   Log::Info("[Loadout] {} starts this battle with {} as {}; weapon locked until combat ends."sv,Game::Name(actor),weapon->GetName(),Info(kit.choice.role).name);
+  // Both a bow and steel in the pool: the best of each, to change between.
+  auto best=[&](bool bows){RE::TESObjectWEAP* top=nullptr;for(auto* w:weapons)if(!w->IsStaff() && (w->IsBow()||w->IsCrossbow())==bows && (!top || w->GetAttackDamage()>top->GetAttackDamage()))top=w;return top;};
+  if(auto* bow=best(true),*steel=best(false);bow && steel && !ChoosesSpells(orders.role)) {
+   kit.bow=kind==Bow?weapon->GetFormID():bow->GetFormID();kit.steel=kind!=Bow?weapon->GetFormID():steel->GetFormID();
+   if(auto* held=RE::TESForm::LookupByID<RE::TESObjectWEAP>(kit.steel);held && !Two(held) && !shields.empty())kit.steelShield=shields.front()->GetFormID();
+   kit.choice.role=LoadoutPolicy::BattleRole(kind,orders.role,kit.choice.shield!=0);
+   Log::Info("[Loadout] {} has a bow and steel: they change between them with the distance."sv,Game::Name(actor));
+  }
   EquipBattle(actor);
  }
+}
+void SwapWeapons(RE::Actor* actor) {
+ const auto it=actor?battles.find(actor->GetFormID()):battles.end();
+ if(it==battles.end() || !it->second.Hybrid() || actor->IsDead() || actor->IsInKillMove() || actor->IsAttacking() || actor->AsActorState()->IsStaggered() || actor->AsActorState()->IsBleedingOut())return;
+ auto& kit=it->second;
+ // How near the fight is: whoever they are after, or anyone closer who is after them.
+ float nearest=-1.0f;
+ auto near_=[&](RE::Actor* enemy){if(!enemy || enemy->IsDead())return;const float d=Game::Distance(actor,enemy);nearest=nearest<0.0f?d:std::min(nearest,d);};
+ near_(Game::CombatTarget(actor).get());
+ for(const auto& profile:Enemies::All())if(profile.target.get().get()==actor)near_(profile.handle.get().get());
+ auto* bow=RE::TESForm::LookupByID<RE::TESObjectWEAP>(kit.bow);
+ if(!bow)return;
+ bool ammo=false;
+ for(const auto& [object,entry]:actor->GetInventory([](RE::TESBoundObject& o){return o.IsAmmo();}))
+  if(auto* a=object && entry.first>0?object->As<RE::TESAmmo>():nullptr;a && a->IsBolt()==bow->IsCrossbow()){ammo=true;break;}
+ const auto now=::GetTickCount64();
+ const float since=kit.swappedAt?static_cast<float>(now-kit.swappedAt)/1000.0f:LoadoutPolicy::kSwapRest;
+ const auto swap=LoadoutPolicy::SwapFor(kit.choice.weapon==kit.bow,nearest,since,ammo);
+ if(swap==LoadoutPolicy::Swap::None)return;
+ const bool toBow=swap==LoadoutPolicy::Swap::ToBow;
+ auto* next=toBow?bow:RE::TESForm::LookupByID<RE::TESObjectWEAP>(kit.steel);
+ if(!next)return;
+ kit.choice.weapon=next->GetFormID();
+ kit.choice.shield=toBow?0:kit.steelShield;
+ // Asked of the role they were given, not of the one they are fighting as.
+ kit.choice.role=LoadoutPolicy::BattleRole(Kind(next),Party::AssignedRole(actor->GetFormID()),kit.choice.shield!=0);
+ kit.swappedAt=now;
+ checked.erase(actor->GetFormID());
+ EquipBattle(actor);
+ Log::Info("[Loadout] {} changes to {} ({:.0f} from the fight), fighting as {}."sv,Game::Name(actor),next->GetName(),nearest,Info(kit.choice.role).name);
 }
 std::string EquipBattle(RE::Actor* actor) {
  if(!actor || !Locked(actor->GetFormID()) || actor->IsDead() || actor->IsInKillMove() || actor->IsAttacking())return {};

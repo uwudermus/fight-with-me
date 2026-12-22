@@ -2492,6 +2492,20 @@ namespace FWM::Menu
 			return std::any_of(a_member.carried.begin(), a_member.carried.end(), [&](const auto& a_carried) { return a_carried.ability == a_ability; });
 		}
 
+		// The slots their role fights with: a Skald's songs, or the shared loadout.
+		std::size_t SlotsOf(Role a_role) { return a_role == Role::kSkald ? Paths::kSlots : Paths::kLoadout; }
+		std::array<Paths::Ability, Paths::kLoadout> CarriedOn(const Paths::Record& a_record, Role a_path)
+		{
+			if (a_path != Role::kSkald) {
+				return a_record.loadout;
+			}
+			std::array<Paths::Ability, Paths::kLoadout> out{};
+			const auto& songs = a_record.slots[static_cast<std::size_t>(a_path)];
+			std::copy(songs.begin(), songs.end(), out.begin());
+			return out;
+		}
+		bool RunsOnMagicka(Paths::Ability a_ability) { return ChoosesSpells(Paths::HomeOf(a_ability)); }
+
 		// The healer's line under the badges: for whoever heals, by role or by carrying Heal.
 		bool HasSlider(const View::Member& a_member)
 		{
@@ -2516,7 +2530,7 @@ namespace FWM::Menu
 		{
 			AbilityRows rows;
 			if (a_member.paths) {
-				rows.columns = static_cast<int>(Paths::kSlots);
+				rows.columns = static_cast<int>(SlotsOf(a_member.orders.role));
 				rows.path = rows.columns * 2;
 			} else {
 				const auto role = a_member.orders.role;
@@ -3001,8 +3015,9 @@ namespace FWM::Menu
 					const int rejuvenateAuto = healer ? next++ : -1;
 					const int specialBadge = special != Special::kNone ? next++ : -1;
 					const int specialAuto = special != Special::kNone ? next++ : -1;
-					std::array<int, Paths::kSlots> carriedBadge{ -1, -1 }, carriedAuto{ -1, -1 };
-					for (std::size_t s = 0; tree && s < Paths::kSlots; ++s) {
+					const auto slotCount = SlotsOf(orders.role);
+					std::array<int, Paths::kLoadout> carriedBadge{ -1, -1, -1 }, carriedAuto{ -1, -1, -1 };
+					for (std::size_t s = 0; tree && s < slotCount; ++s) {
 						carriedBadge[s] = next++;
 						carriedAuto[s] = next++;
 					}
@@ -3011,7 +3026,7 @@ namespace FWM::Menu
 					// Ability icons carry the hierarchy; no panel heading.
 					yy += 8.0f * a_s;
 
-					const int   count = tree ? static_cast<int>(Paths::kSlots) : (primary ? 1 : 0) + (healer ? 1 : 0) + (special != Special::kNone ? 1 : 0);
+					const int   count = tree ? static_cast<int>(slotCount) : (primary ? 1 : 0) + (healer ? 1 : 0) + (special != Special::kNone ? 1 : 0);
 					const float slot = inner / static_cast<float>(std::max(count, 1));
 					const float radius = std::min(56.0f * a_s, slot * 0.36f);
 					const V     top{ p.x, yy };
@@ -3041,17 +3056,18 @@ namespace FWM::Menu
 						int           rank{ 0 };
 						bool          orb{ false };       // Magnus: its ball of light instead of an icon
 						bool          empty{ false };
+						bool          magic{ false };     // spends magicka rather than stamina
 					};
 					auto badge = [&](Badge a_badge) {
                         const int resourceRank=a_badge.rank>0?a_badge.rank:(a_member.level>=60?3:a_member.level>=30?2:1);
                         if (!a_badge.empty)
-                            a_badge.tip += Trf("\nCost: {:.0f}% maximum {}",AbilityResource::Share(resourceRank)*100,ChoosesSpells(orders.role)?Tr("magicka"):Tr("stamina"));
+                            a_badge.tip += Trf("\nCost: {:.0f}% maximum {}",AbilityResource::Share(resourceRank)*100,a_badge.magic?Tr("magicka"):Tr("stamina"));
 						const V     c{ top.x + slot * (static_cast<float>(placed) + 0.5f), top.y + radius - 10.0f * a_s };
 						const float id = static_cast<float>(a_badge.index);
 						++placed;
 						const float charge = a_badge.cooldown > 0.0f && a_badge.ready > 0.0f ? Clamp01(1.0f - a_badge.ready / a_badge.cooldown) : 1.0f;
 						const bool  cooling = charge < 1.0f;  // cooldowns run on after a fight, so the wait shows then too
-						const bool affordable=a_member.unlimited || (ChoosesSpells(orders.role)?a_member.magicka:a_member.stamina)>=AbilityResource::Share(resourceRank);
+						const bool affordable=a_member.unlimited || (a_badge.magic?a_member.magickaNow:a_member.staminaNow)>=AbilityResource::Share(resourceRank)*std::max(a_badge.magic?a_member.magickaMax-static_cast<float>(a_member.record.shift.magicka):a_member.staminaMax-static_cast<float>(a_member.record.shift.stamina),1.0f);
 						const bool lit = a_badge.usable && !cooling && affordable;
 
 						bool hovered = false;
@@ -3248,17 +3264,19 @@ namespace FWM::Menu
 					}
 					// The two abilities a path carries: used now in a fight; out of one, their path
 					// opens on the ability, to rank it or carry something else.
-					std::array<bool, Paths::kSlots> carriedAutoOn{};
-					for (std::size_t s = 0; tree && s < Paths::kSlots; ++s) {
+					std::array<bool, Paths::kLoadout> carriedAutoOn{};
+					for (std::size_t s = 0; tree && s < slotCount; ++s) {
 						const auto& carried = a_member.carried[s];
 						const auto  ability = carried.ability;
 						const auto& info = Paths::Info(ability);
-						const int   node = Paths::IndexOf(orders.role, ability);
-						const int   rank = std::max(Paths::Rank(a_member.record, orders.role, ability), 1);
+						const auto  home = Paths::HomeOf(ability);
+						const int   node = home == Role::kCount ? -1 : Paths::IndexOf(home, ability);
+						const int   rank = std::max(Paths::RankAnywhere(a_member.record, ability), 1);
 						const auto  bit = AbilityBit(ability);
 						carriedAutoOn[s] = (orders.manual & bit) == 0;
 						Badge b;
 						b.index = 10 + static_cast<int>(s);
+						b.magic = RunsOnMagicka(ability);
 						b.empty = ability == Paths::Ability::kNone;
 						b.rank = b.empty ? 0 : rank;
 						b.glyph = info.glyph ? info.glyph : 0xF128;
@@ -3271,7 +3289,7 @@ namespace FWM::Menu
 						b.orb = ability == Paths::Ability::kMagnus;
 						b.badgeItem = carriedBadge[s];
 						b.autoItem = carriedAuto[s];
-						auto words = node >= 0 ? Paths::Describe(Paths::PathOf(orders.role)[static_cast<std::size_t>(node)].perk, rank) : std::string();
+						auto words = node >= 0 ? Paths::Describe(Paths::PathOf(home)[static_cast<std::size_t>(node)].perk, rank) : std::string();
                         b.tip = words;
                         if (ability == Paths::Ability::kTaunt) {
                             b.tip += Trf("\nHolds enemies up to level {}", a_member.tauntCertain);
@@ -3286,7 +3304,7 @@ namespace FWM::Menu
                         b.autoTip = Trf("AUTO on: {}\nOff: only when you press {}.", Tr(info.own), Tr(info.name));
                         b.padNow = s == 0 && padNow;
                         b.padFlip = s == 0 && padFlip;
-						b.use = [&, ability, node] {
+						b.use = [&, ability, node, home] {
 							if (a_member.inCombat || a_member.unlimited) {
 								Battle::Command command;
 								command.type = Battle::Command::Type::kAbilityNow;
@@ -3295,6 +3313,10 @@ namespace FWM::Menu
 								Battle::Queue(command);
 							} else {
 								OpenPathPage(a_member, std::max(node, 0));
+								if (home != Role::kCount) {
+									state.page.path = home;
+									state.page.followRole = false;
+								}
 							}
 						};
 						badge(std::move(b));
@@ -4597,9 +4619,9 @@ namespace FWM::Menu
 			const float breathe = 0.5f + 0.5f * std::sin(state.clock * 3.0f);
 			const bool  isAbility = node.kind == Paths::Kind::kAbility;
 			const bool  known = isAbility && rank > 0;
-			const auto& slots = record.slots[static_cast<std::size_t>(path)];
-			const bool bruiserBlocked=!a_member.unlimited&&path==Role::kBruiser&&!a_member.arsenal.twoHanded;
-            const bool canLearn = !bruiserBlocked && (path!=Role::kSkald || a_member.hasLute) && learnBlock == Paths::Block::kNone;
+			const auto  slots = CarriedOn(record, path);
+			const auto  slotCount = SlotsOf(path);
+            const bool canLearn = (path!=Role::kSkald || a_member.hasLute) && learnBlock == Paths::Block::kNone;
 			const bool  canForget = forgetBlock == Paths::Block::kNone && a_member.respec;
 			const int   cost = a_member.unlimited ? 0 : Paths::CostOf(path, chosen, rank + 1);
 			auto        textMid = [&](V a_at, U32 a_color, float a_size, std::string_view a_text) {
@@ -4858,9 +4880,9 @@ namespace FWM::Menu
 			// one and it fades in, press and it is carried there. Otherwise pressing a socket goes to
 			// the ability in it.
 			{
-				const bool carried = known && (slots[0] == node.ability || slots[1] == node.ability);
+				const bool carried = known && std::find(slots.begin(), slots.end(), node.ability) != slots.end();
 				state.guide.areas[kGuideSockets] = { { dx - 10.0f * a_s, loadY - 10.0f * a_s }, { dx + detailW + 10.0f * a_s, loadY + loadH + 6.0f * a_s } };
-				SectionLabel(a_draw, { dx, loadY }, a_s, da, path == a_member.orders.role ? Tr("INTO A FIGHT") : Tr("CARRIED ON THIS PATH"), false);
+				SectionLabel(a_draw, { dx, loadY }, a_s, da, (path == Role::kSkald) == (a_member.orders.role == Role::kSkald) ? Tr("INTO A FIGHT") : Tr("CARRIED ON THIS PATH"), false);
 				std::string hint;
 				U32         tone = kTextFaint;
 				if (known && a_member.inCombat) {
@@ -4874,8 +4896,8 @@ namespace FWM::Menu
 					const float hw = TextSize(12.5f * a_s, hint).x;
 					Text(a_draw, { dx + detailW - hw, loadY + 1.0f * a_s }, Alpha(tone, da), 12.5f * a_s, hint);
 				}
-				const float socketW = (detailW - 12.0f * a_s) * 0.5f;
-				for (std::size_t s = 0; s < Paths::kSlots; ++s) {
+				const float socketW = (detailW - 12.0f * a_s * static_cast<float>(slotCount - 1)) / static_cast<float>(slotCount);
+				for (std::size_t s = 0; s < slotCount; ++s) {
 					const V    cmin{ dx + (socketW + 12.0f * a_s) * static_cast<float>(s), loadY + 24.0f * a_s };
 					const V    cmax{ cmin.x + socketW, loadY + loadH };
 					const bool here = known && slots[s] == node.ability;
@@ -4909,7 +4931,7 @@ namespace FWM::Menu
 							return;
 						}
 						const auto& info = Paths::Info(a_ability);
-						if (Paths::Rank(record,path,a_ability) >= 3) Mastery(a_draw,sc,sr,a_alpha);
+						if (Paths::RankAnywhere(record,a_ability) >= 3) Mastery(a_draw,sc,sr,a_alpha);
 						if (a_ability == Paths::Ability::kMagnus) {
 							DrawOrb(a_draw, sc, 13.0f * a_s, true, a_s, a_alpha);
 							return;
@@ -4920,7 +4942,7 @@ namespace FWM::Menu
 					inside(slots[s], da * (1.0f - hover));
 					inside(node.ability, da * hover);
 					// Its key, on the rim, as a hotkey sits on an ability.
-					Keycap(a_draw, { sc.x - sr * 0.92f - 9.0f * a_s, sc.y + sr * 0.38f - 9.0f * a_s }, 18.0f * a_s, 11.0f * a_s, s == 0 ? "1" : "2", da);
+					Keycap(a_draw, { sc.x - sr * 0.92f - 9.0f * a_s, sc.y + sr * 0.38f - 9.0f * a_s }, 18.0f * a_s, 11.0f * a_s, s == 0 ? "1" : s == 1 ? "2" : "3", da);
 					const auto  ability = hover > 0.5f ? node.ability : slots[s];
 					const auto& info = Paths::Info(ability);
 					TextCentered(a_draw, { sc.x, sc.y + sr + 18.0f * a_s }, Alpha(hover > 0.5f ? kText : (here ? kText : kTextDim), da), 15.0f * a_s,
@@ -4930,7 +4952,7 @@ namespace FWM::Menu
 						const float lw = LabelWidth(10.0f * a_s, word, 1.8f * a_s);
 						Label(a_draw, { sc.x - lw * 0.5f, sc.y + sr + 32.0f * a_s }, Alpha(kEdge, da), 10.0f * a_s, word, 1.8f * a_s);
 					} else {
-						const int   r = Paths::Rank(record, path, slots[s]);
+						const int   r = Paths::RankAnywhere(record, slots[s]);
 						const float gap = 11.0f * a_s;
 						for (int k = 0; k < 3; ++k) {
 							const bool on = k < r;
@@ -4938,23 +4960,31 @@ namespace FWM::Menu
 								Alpha(on ? kText : kGlassEdge, da * (on ? 0.6f : 1.0f)), 1.0f);
 						}
 					}
-					const bool key = live && known && !here && ((s == 0 && Im::IsKeyPressed(Im::ImGuiKey_1, false)) || (s == 1 && Im::IsKeyPressed(Im::ImGuiKey_2, false)));
+					const bool key = live && known && !here && ((s == 0 && Im::IsKeyPressed(Im::ImGuiKey_1, false)) || (s == 1 && Im::IsKeyPressed(Im::ImGuiKey_2, false)) ||
+						(s == 2 && Im::IsKeyPressed(Im::ImGuiKey_3, false)));
 					if ((clicked && known && !here) || key) {
 						PathCommand(Battle::Command::Type::kEquip, a_member.id, path, chosen, s, node.ability);
 						Sound("UIMenuOK");
 					} else if (clicked && !known && slots[s] != Paths::Ability::kNone) {
-						for (std::size_t i = 0; i < Paths::kNodes; ++i) {
-							if (tree[i].kind == Paths::Kind::kAbility && tree[i].ability == slots[s]) {
-								page.cursor = static_cast<int>(i);
-								page.resetArmed = false;
-								Sound("UIMenuFocus");
+						// To where it is bought, on whichever path that is.
+						if (const auto home = Paths::HomeOf(slots[s]); home != Role::kCount) {
+							if (page.path != home) {
+								page.path = home;
+								page.tabAt = state.clock;
 							}
+							page.cursor = std::max(Paths::IndexOf(home, slots[s]), 0);
+							page.resetArmed = false;
+							Sound("UIMenuFocus");
 						}
 					}
 				}
 				// Pad X: carry it, in the first slot it is not already in.
 				if (live && known && a_input.now) {
-					const std::size_t s = slots[0] == node.ability ? 1 : 0;
+					// An empty slot first; otherwise each press moves it along to the next.
+					const auto  end = slots.begin() + static_cast<std::ptrdiff_t>(slotCount);
+					const auto  at = std::find(slots.begin(), end, node.ability);
+					const auto  empty = std::find(slots.begin(), end, Paths::Ability::kNone);
+					const auto  s = at != end ? (static_cast<std::size_t>(at - slots.begin()) + 1) % slotCount : empty != end ? static_cast<std::size_t>(empty - slots.begin()) : 0;
 					if (slots[s] != node.ability) {
 						PathCommand(Battle::Command::Type::kEquip, a_member.id, path, chosen, s, node.ability);
 						Sound("UIMenuOK");
@@ -5505,11 +5535,11 @@ namespace FWM::Menu
 					a_member.name, a_member.pointsAbove);
 			case 2:
 				if (Host::PathsAlone()) {
-					return Trf("One for each role. Points can go into any of them, but only the path {} follows counts in a fight; Follow this path, "
+					return Trf("One for each role. Points can go into any of them, and whatever is learned counts in a fight on every path {} has it on; Follow this path, "
 							   "under the dropdown at the top left, changes it. Q and E, the triggers or the dropdown turn between them.",
 						a_member.name);
 				}
-				return Trf("One for each role. Points can go into any of them, but only the path of the role {} has now counts in a fight. Q "
+				return Trf("One for each role. Points can go into any of them, and all {} learns counts whatever their role. Any three abilities go into a fight, from any mix of paths; a Skald carries only songs. Q "
 								   "and E, the triggers or the dropdown at the top left turn between them.",
 					a_member.name);
 			case 3:
@@ -8675,6 +8705,110 @@ namespace FWM::Menu
 		bool       havePathsDraft{ false };
 		bool       pathsSaveFailed{ false };
 
+		// --- Vitals: health, magicka and stamina shared out by the player ---
+		void VitalRow(const View::Member& a_member, Vitals::Vital a_vital, const char* a_name, float a_now, float a_own, float a_levels, std::int32_t a_moved, int a_step)
+		{
+			using Vitals::Vital;
+			Im::PushID(static_cast<int>(a_vital));
+			Im::TableNextRow();
+			Im::TableNextColumn();
+			Im::AlignTextToFramePadding();
+			Im::TextUnformatted(a_name);
+			Im::TableNextColumn();
+			Im::TextUnformatted(std::format("{:.0f}", a_now).c_str());
+			Im::TableNextColumn();
+			Im::TextDisabled("%s", std::format("{:.0f}", a_own).c_str());
+			Im::TableNextColumn();
+			Im::TextDisabled("%s", a_levels > 0.0f ? std::format("+{:.0f}", a_levels).c_str() : "-");
+			Im::TableNextColumn();
+			Im::TextUnformatted(a_moved ? std::format("{:+}", a_moved).c_str() : "-");
+			Im::TableNextColumn();
+			const auto spare = Vitals::Spare(a_member.own, a_member.record.shift, a_vital);
+			bool       first = true;
+			for (const auto to : { Vital::kHealth, Vital::kMagicka, Vital::kStamina }) {
+				if (to == a_vital) {
+					continue;
+				}
+				if (!first) {
+					Im::SameLine();
+				}
+				first = false;
+				Im::PushID(10 + static_cast<int>(to));
+				Im::BeginDisabled(spare <= 0 || a_member.inCombat);
+				const auto label = Trf("{} to {}", std::min(a_step, std::max(spare, 0)), to == Vital::kHealth ? Tr("health") : to == Vital::kMagicka ? Tr("magicka") : Tr("stamina"));
+				if (ThemeButton(label.c_str())) {
+					Battle::Command command;
+					command.type = Battle::Command::Type::kShiftVitals;
+					command.member = a_member.id;
+					command.from = a_vital;
+					command.to = to;
+					command.points = a_step;
+					Battle::Queue(command);
+				}
+				Im::EndDisabled();
+				Im::PopID();
+			}
+			Im::PopID();
+		}
+
+		void __stdcall RenderVitals()
+		{
+			Prepare();
+			SettingsPage page("PathsVitals");
+			Header(Trc("VITALS"));
+			Note(Trc("Move points between a companion's health, magicka and stamina, one for one, out of a fight. Nothing is created or lost, and it can all be put back."));
+			static int step = 100;
+			Space(0.5f);
+			Im::AlignTextToFramePadding();
+			Im::TextUnformatted(Trc("Points at a time"));
+			for (const int size : { 10, 50, 100, 400 }) {
+				Im::SameLine();
+				if (Im::RadioButton(std::to_string(size).c_str(), step == size)) {
+					step = size;
+				}
+			}
+			Battle::RefreshView();
+			const auto view = Battle::ReadView();
+			bool       anyone = false;
+			for (const auto& m : view ? view->party : std::vector<View::Member>{}) {
+				if (!m.CanTakeRole() || !m.paths) {
+					continue;
+				}
+				anyone = true;
+				Im::PushID(static_cast<int>(m.id));
+				if (Group(Trf("{}, level {}", m.name, m.level).c_str(), 0xF004)) {
+					if (Im::BeginTable("vitals", 6, Im::ImGuiTableFlags_SizingStretchProp | Im::ImGuiTableFlags_NoSavedSettings | Im::ImGuiTableFlags_PadOuterX | Im::ImGuiTableFlags_RowBg)) {
+						Im::TableSetupColumn("##vital", Im::ImGuiTableColumnFlags_WidthStretch, 0.8f);
+						Im::TableSetupColumn(Trc("Now"), Im::ImGuiTableColumnFlags_WidthStretch, 0.6f);
+						Im::TableSetupColumn(Trc("Their own"), Im::ImGuiTableColumnFlags_WidthStretch, 0.7f);
+						Im::TableSetupColumn(Trc("From this mod's levels"), Im::ImGuiTableColumnFlags_WidthStretch, 1.1f);
+						Im::TableSetupColumn(Trc("Moved"), Im::ImGuiTableColumnFlags_WidthStretch, 0.6f);
+						Im::TableSetupColumn(Trc("Move"), Im::ImGuiTableColumnFlags_WidthStretch, 2.4f);
+						Im::TableHeadersRow();
+						const auto& shift = m.record.shift;
+						VitalRow(m, Vitals::Vital::kHealth, Trc("Health"), m.healthMax, m.own.health, m.fromLevels.health, shift.health, step);
+						VitalRow(m, Vitals::Vital::kMagicka, Trc("Magicka"), m.magickaMax, m.own.magicka, m.fromLevels.magicka, shift.magicka, step);
+						VitalRow(m, Vitals::Vital::kStamina, Trc("Stamina"), m.staminaMax, m.own.stamina, m.fromLevels.stamina, shift.stamina, step);
+						Im::EndTable();
+					}
+					Im::BeginDisabled(m.record.shift == Vitals::Shift{} || m.inCombat);
+					if (ThemeButton(Trc("Put everything back"))) {
+						Battle::Command command;
+						command.type = Battle::Command::Type::kUnshiftVitals;
+						command.member = m.id;
+						Battle::Queue(command);
+					}
+					Im::EndDisabled();
+					Help(Trc("Do this before removing the mod: what was moved is part of the companion in your save."));
+				}
+				Im::PopID();
+			}
+			if (!anyone) {
+				Note(Trc("No companions in reach."));
+			}
+			Footer();
+		}
+
 		void __stdcall RenderPathsSettings()
 		{
 			Prepare();
@@ -9130,6 +9264,7 @@ namespace FWM::Menu
 		pathsPage = std::move(a_page);
 		MF::SetSection("Path of the Companions");
 		MF::AddSectionItem(std::string(Tr("Settings")), RenderPathsSettings);
+		MF::AddSectionItem(std::string(Tr("Vitals")), RenderVitals);
 		plan = MF::AddWindow(RenderPaths, true);
 		inputRegistration.reset(MF::AddInputEvent(OnInput));
 		hudRegistration.reset(MF::AddHudElement(RenderHUD));

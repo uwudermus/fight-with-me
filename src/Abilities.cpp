@@ -110,13 +110,32 @@ namespace FWM::Abilities
 		return ready && !idle->animEventName.empty() && a_caster->NotifyAnimationGraph(idle->animEventName);
 	}
 
+	namespace
+	{
+		// A mage's or healer's ability runs on magicka and any other on stamina, whoever uses it.
+		bool Magic(Paths::Ability a_ability)
+		{
+			const auto home = Paths::HomeOf(a_ability);
+			return ChoosesSpells(home);
+		}
+
+		// Their maximum before the player moved any of it about: points moved into stamina buy more
+		// uses, instead of each use costing more.
+		float OwnMaximum(RE::Actor* a_actor, const PathsLink::Kit& a_kit, bool a_magic)
+		{
+			const float all = Game::Maximum(a_actor, a_magic ? RE::ActorValue::kMagicka : RE::ActorValue::kStamina);
+			const auto  moved = a_kit.record ? (a_magic ? a_kit.record->shift.magicka : a_kit.record->shift.stamina) : 0;
+			return std::max(all - static_cast<float>(moved), 1.0f);
+		}
+	}
+
     float ResourceCost(RE::Actor* actor, Paths::Ability ability) {
         if (!actor || PathsLink::DebugCasting(actor->GetFormID())) return 0;
         const auto* orders=Party::FindOrders(actor->GetFormID());
         if (!orders) return 0;
         const auto kit=PathsLink::KitOf(actor->GetFormID(),orders->role);
         const int rank=kit.tree?std::max(1,kit.Rank(ability)):(actor->GetLevel()>=60?3:actor->GetLevel()>=30?2:1);
-        return AbilityResource::Cost(Game::Maximum(actor,ChoosesSpells(orders->role)?RE::ActorValue::kMagicka:RE::ActorValue::kStamina),rank)*Skald::ResourceFactor(actor->GetFormID(),ability);
+        return AbilityResource::Cost(OwnMaximum(actor,kit,Magic(ability)),rank)*Skald::ResourceFactor(actor->GetFormID(),ability);
     }
     std::string ResourceBlock(RE::Actor* actor, Paths::Ability ability) {
         if (!actor) return std::string(Tr("Companion unavailable."));
@@ -124,8 +143,7 @@ namespace FWM::Abilities
         if (PathsLink::DebugCasting(actor->GetFormID())) return {};
         const auto* orders=Party::FindOrders(actor->GetFormID());
         if (!orders) return std::string(Tr("No role selected."));
-        if (orders->role==Role::kBruiser && !Game::ArsenalOf(actor).twoHanded) return std::string(Tr("Requires a two-handed melee weapon in inventory."));
-        const bool magic=ChoosesSpells(orders->role);
+        const bool magic=Magic(ability);
         const float maximum=Game::Maximum(actor,magic?RE::ActorValue::kMagicka:RE::ActorValue::kStamina),cost=ResourceCost(actor,ability);
         if (!std::isfinite(maximum) || maximum<=0 || !std::isfinite(Game::Current(actor,magic?RE::ActorValue::kMagicka:RE::ActorValue::kStamina)) || Game::Current(actor,magic?RE::ActorValue::kMagicka:RE::ActorValue::kStamina)<cost)
             return Trf("Not enough {}: requires {:.0f}.",magic?Tr("magicka"):Tr("stamina"),cost);
@@ -134,10 +152,10 @@ namespace FWM::Abilities
 	void Used(RE::FormID a_member, RE::Actor* a_actor, Paths::Ability a_ability, bool a_ordered)
 	{
         if (const auto* orders=Party::FindOrders(a_member); orders && a_actor) {
-            const auto value=ChoosesSpells(orders->role)?RE::ActorValue::kMagicka:RE::ActorValue::kStamina;
+            const auto value=Magic(a_ability)?RE::ActorValue::kMagicka:RE::ActorValue::kStamina;
             const float cost=ResourceCost(a_actor,a_ability);
             a_actor->AsActorValueOwner()->DamageActorValue(value,cost);
-            Log::Info("[AbilityCost] {} uses {}: {:.1f} {} spent, {:.1f} remaining."sv,Game::Name(a_actor),Paths::Info(a_ability).name,cost,ChoosesSpells(orders->role)?"magicka":"stamina",Game::Current(a_actor,value));
+            Log::Info("[AbilityCost] {} uses {}: {:.1f} {} spent, {:.1f} remaining."sv,Game::Name(a_actor),Paths::Info(a_ability).name,cost,Magic(a_ability)?"magicka":"stamina",Game::Current(a_actor,value));
         }
         Skald::ConsumeInspiration(a_member,a_ability);
 		if (!PathsLink::DebugCasting(a_member)) AbilityAuto::Used(a_member, a_actor, a_ability, a_ordered);
@@ -1014,21 +1032,19 @@ namespace FWM::Abilities
 			notCarried(member.tauntRequested, Paths::Ability::kTaunt);
 			notCarried(member.healRequested, Paths::Ability::kHeal);
 			notCarried(member.rejuvenateRequested, Paths::Ability::kRejuvenate);
-			if (orders->role == Role::kTank) {
-				if (kit.Carries(Paths::Ability::kTaunt)) {
-					Taunt(member, actor.get(), *orders, kit, a_dt);
-				} else {
-					member.inCombatFor += a_dt;
-				}
-				ShieldWall(member, actor.get(), a_dt);
+			if (kit.Carries(Paths::Ability::kTaunt)) {
+				Taunt(member, actor.get(), *orders, kit, a_dt);  // keeps their time in the fight itself
 			} else {
 				member.inCombatFor += a_dt;
-				if (kit.Carries(Paths::Ability::kHeal)) {
-					Heal(member, actor.get(), *orders, kit);
-				}
-				if (kit.Carries(Paths::Ability::kRejuvenate)) {
-					Rejuvenate(member, actor.get(), *orders, kit);
-				}
+			}
+			if (kit.Carries(Paths::Ability::kHeal)) {
+				Heal(member, actor.get(), *orders, kit);
+			}
+			if (kit.Carries(Paths::Ability::kRejuvenate)) {
+				Rejuvenate(member, actor.get(), *orders, kit);
+			}
+			if (orders->role == Role::kTank) {
+				ShieldWall(member, actor.get(), a_dt);
 			}
 		}
 	}

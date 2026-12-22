@@ -30,6 +30,18 @@ constexpr Role BattleRole(WeaponKind kind, Role preferred, bool shield) {
  if(kind==WeaponKind::TwoHanded)return preferred==Role::kTank?Role::kTank:Role::kBruiser;
  return shield || preferred==Role::kTank?Role::kTank:Role::kFighter;
 }
+// Someone whose pool has both a bow and steel changes between them with the distance. The gap
+// between the two lines, and the wait after a change, keep them from juggling.
+inline constexpr float kDrawSteelWithin = 350.0f;
+inline constexpr float kDrawBowBeyond = 900.0f;
+inline constexpr float kSwapRest = 4.0f;
+enum class Swap { None, ToSteel, ToBow };
+constexpr Swap SwapFor(bool holdsBow, float nearest, float sinceSwap, bool hasAmmo) {
+ if(holdsBow && !hasAmmo)return Swap::ToSteel;
+ if(!(nearest>=0.0f) || sinceSwap<kSwapRest)return Swap::None;
+ if(holdsBow)return nearest<=kDrawSteelWithin?Swap::ToSteel:Swap::None;
+ return hasAmmo && nearest>=kDrawBowBeyond?Swap::ToBow:Swap::None;
+}
 struct BattleChoice {
  std::uint32_t weapon{}, shield{};
  Role role{Role::kCount};

@@ -9,6 +9,7 @@
 #include "FWM/Cooldowns.h"
 #include "FWM/Host.h"
 #include "FWM/Leveling.h"
+#include "FWM/VitalShift.h"
 #include "FWM/Log.h"
 #include "FWM/OrdersCodec.h"
 #include "FWM/Party.h"
@@ -128,6 +129,9 @@ namespace FWM::Save
 			if (!waits.empty() && !Write(a_intfc, kWaits, Cooldowns::kVersion, Cooldowns::Encode(waits))) {
 				Log::Error("[Save] Could not write the cooldowns still running."sv);
 			}
+			if (const auto shifts = VitalShift::Encode(); !shifts.empty() && !Write(a_intfc, 'VITL', 1, shifts)) {
+				Log::Error("[Save] Could not write the vitals moved about."sv);
+			}
 			if (const auto levels = Leveling::Encode(); !levels.empty() && !Write(a_intfc, kLevels, Leveling::kSaveVersion, levels)) {
 				Log::Error("[Save] Could not write the levels earned."sv);
 			}
@@ -216,6 +220,12 @@ namespace FWM::Save
 			}
 			if (a_type == kRejuvenated) {
 				Abilities::LoadRejuvenated(ReadPairs(a_intfc, a_bytes));
+				return true;
+			}
+			if (a_type == 'VITL') {
+				if (a_version == 1 && Host::Abilities()) {
+					VitalShift::Decode(a_bytes, [&](RE::FormID a_id) { return Resolve(a_intfc, a_id); });
+				}
 				return true;
 			}
             if(a_type=='SKLD'){if(a_version==1&&Host::Abilities())Skald::LoadPerformers(ReadPairs(a_intfc,a_bytes));return true;}

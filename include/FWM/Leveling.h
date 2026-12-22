@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FWM/LevelRules.h"
+#include "FWM/Vitals.h"
 
 // Companions level up by fighting beside you. When a fight is over, its enemies are worth XP to
 // each companion who was in it; each level costs more than the last, nobody passes the player's
@@ -32,6 +33,9 @@ namespace FWM::Leveling
 	void FightOver();
 
 	[[nodiscard]] std::optional<Progress> Find(RE::FormID a_id);
+
+	// Health, magicka and stamina their levels have given them so far.
+	[[nodiscard]] Vitals::Own Given(RE::FormID a_id);
 
 	// Over a companion who has just levelled up: where on screen (0 to 1 from the top left), how
 	// long ago, their new level, and the perk points they have to spend (-1 without the Paths

@@ -35,10 +35,9 @@ namespace FWM::PathBonus
 
 		struct Known
 		{
-			Role  role{ Role::kCount };
-			int   spent{ 0 };
-			float percent{ 0.0f };
+			std::array<float, Paths::kRoles> percent{};  // each path's own, by role
 
+			[[nodiscard]] float Of(Role a_role) const { return percent[static_cast<std::size_t>(a_role)]; }
 		};
 		std::unordered_map<RE::FormID, Known> known;
 
@@ -238,28 +237,26 @@ namespace FWM::PathBonus
 			}
 			const auto* orders = Party::FindOrders(member.id);
 			const auto  kit = orders ? PathsLink::KitOf(member.id, orders->role) : PathsLink::Kit{};
-			const int   spent = kit.tree && kit.record ? Paths::Spent(*kit.record, kit.role) : 0;
-			const float percent = spent > 0 ? Rules::PathBonus(kit.role, spent, tuning) : 0.0f;
-			auto&       was = known[member.id];
-			if (was.role != kit.role || was.percent != percent) {
-				if (percent > 0.0f) {
-					Log::Info("[Paths] {}'s path bonus: {} ({} point(s) on the {})."sv, member.name, Rules::PathBonusText(kit.role, percent), spent,
-						Paths::Info(kit.role).title);
-				} else if (was.percent > 0.0f) {
-					Log::Info("[Paths] {} has no path bonus now."sv, member.name);
+			// Every path they have points on, whatever role they play.
+			auto& was = known[member.id];
+			for (std::size_t r = 0; r < Paths::kRoles; ++r) {
+				const auto  role = static_cast<Role>(r);
+				const int   spent = kit.tree && kit.record ? Paths::Spent(*kit.record, role) : 0;
+				const float percent = spent > 0 ? Rules::PathBonus(role, spent, tuning) : 0.0f;
+				if (was.percent[r] != percent) {
+					if (percent > 0.0f) {
+						Log::Info("[Paths] {}'s path bonus: {} ({} point(s) on the {})."sv, member.name, Rules::PathBonusText(role, percent), spent,
+							Paths::Info(role).title);
+					} else {
+						Log::Info("[Paths] {} has no bonus from the {} now."sv, member.name, Paths::Info(role).title);
+					}
+					was.percent[r] = percent;
 				}
 			}
-			was.role = kit.role;
-			was.spent = spent;
-			was.percent = percent;
 			Factor factor{ actor.get() };
-			if (kit.role == Role::kHealer) {
-				factor.healing = 1.0f + percent / 100.0f;
-			} else if (kit.role == Role::kMage) {
-				factor.cost = 1.0f - percent / 100.0f;
-			} else if (kit.role == Role::kTank) {
-				factor.taken = 1.0f - percent / 100.0f;
-			}
+			factor.healing = 1.0f + was.Of(Role::kHealer) / 100.0f;
+			factor.cost = 1.0f - was.Of(Role::kMage) / 100.0f;
+			factor.taken = 1.0f - was.Of(Role::kTank) / 100.0f;
 			next.push_back(factor);
 		}
 		std::erase_if(known, [](const auto& a_entry) { return !Party::Find(a_entry.first) || !Party::CanHaveRole(a_entry.first); });
@@ -277,26 +274,21 @@ namespace FWM::PathBonus
 			}
 			const auto it = known.find(member.id);
 			auto       actor = member.handle.get();
-			if (it == known.end() || it->second.percent <= 0.0f || !actor || actor->IsCommandedActor() || !Game::Usable(actor.get()) || !actor->IsInCombat()) {
+			if (it == known.end() || !actor || actor->IsCommandedActor() || !Game::Usable(actor.get()) || !actor->IsInCombat()) {
 				continue;
 			}
-			auto&       bonus = it->second;
-			const float share = bonus.percent / 100.0f;
-			switch (bonus.role) {
-			case Role::kFighter:
+			const auto& bonus = it->second;
+			if (const float share = bonus.Of(Role::kFighter) / 100.0f; share > 0.0f) {
 				for (const auto value : { RE::ActorValue::kWeaponSpeedMult, RE::ActorValue::kLeftWeaponSpeedMultiply }) {
 					Abilities::Keep(member.id, value, Raise(actor.get(), member.id, value, share), kHold, kSource);
 				}
-				break;
-			case Role::kBruiser:
+			}
+			if (const float share = bonus.Of(Role::kBruiser) / 100.0f; share > 0.0f) {
 				Abilities::Keep(member.id, RE::ActorValue::kAttackDamageMult, Raise(actor.get(), member.id, RE::ActorValue::kAttackDamageMult, share), kHold,
 					kSource);
-				break;
-			case Role::kArcher:
-				Abilities::Keep(member.id, RE::ActorValue::kStaminaRateMult, bonus.percent, kHold, kSource);
-				break;
-			default:
-				break;
+			}
+			if (const float percent = bonus.Of(Role::kArcher); percent > 0.0f) {
+				Abilities::Keep(member.id, RE::ActorValue::kStaminaRateMult, percent, kHold, kSource);
 			}
 		}
 	}
@@ -311,7 +303,7 @@ namespace FWM::PathBonus
 	float Healing(RE::FormID a_id)
 	{
 		const auto it = known.find(a_id);
-		return it != known.end() && it->second.role == Role::kHealer ? 1.0f + it->second.percent / 100.0f : 1.0f;
+		return it != known.end() ? 1.0f + it->second.Of(Role::kHealer) / 100.0f : 1.0f;
 	}
 
 	void Install()

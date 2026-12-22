@@ -142,7 +142,9 @@ namespace FWM::View
 		bool                                 respec{ false };
 		bool                                 unlimited{ false };         // unlimited points are on: Debug Mode
 		bool                                 unlimitedAllowed{ false };  // the button is offered
-		std::array<Carried, Paths::kSlots>   carried{};
+		std::array<Carried, Paths::kLoadout> carried{};
+		Vitals::Own                          own;         // their maximums before anything was moved
+		Vitals::Own                          fromLevels;  // the part of them their levels gave
 
 		bool        asked{ false };      // a taunt or heal the player asked for, not yet answered
 		std::string answer;              // what came of the last one

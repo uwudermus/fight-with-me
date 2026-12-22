@@ -178,6 +178,12 @@ namespace
 			}
 			a_out.bonus[r] = a_record.bonus[r];
 		}
+		for (std::size_t s = 0; s < Paths::kLoadout; ++s) {
+			a_out.loadout[s] = static_cast<std::uint8_t>(a_record.loadout[s]);
+		}
+		a_out.shift[0] = a_record.shift.health;
+		a_out.shift[1] = a_record.shift.magicka;
+		a_out.shift[2] = a_record.shift.stamina;
 		a_out.peak = a_record.peak;
 		a_out.earned = book.Earned(a_id);
 		a_out.flags = static_cast<std::uint16_t>((book.Unlimited(a_id) ? FightWithMePathsAPI::kUnlimitedFlag : 0) |
@@ -234,7 +240,6 @@ namespace
 			if (a_node >= Paths::kNodes) {
 				return static_cast<int>(Paths::Block::kBadNode);
 			}
-			if(role==Role::kBruiser && !FWM::Game::ArsenalOf(RE::TESForm::LookupByID<RE::Actor>(a_actor)).twoHanded) return static_cast<int>(Paths::Block::kBadNode);
 			const auto block = book.Learn(a_actor, role, a_node);
 			if (block == Paths::Block::kNone) {
 				Log("{} learns {} (rank {}, {} of {} point(s) spent).", NameOf(a_actor), NodeName(role, a_node), record->ranks[a_role][a_node],
@@ -413,6 +418,35 @@ namespace
 			if (a_plan) {
 				FWM::Menu::DrawInPlan(*a_plan);
 			}
+		}
+
+		FightWithMePathsAPI::Result EquipAny(std::uint32_t a_actor, std::uint32_t a_slot, std::uint32_t a_ability) override
+		{
+			if (a_ability >= Paths::kAbilityCount) {
+				return static_cast<int>(Paths::Block::kBadNode);
+			}
+			const std::scoped_lock guard(storeLock);
+			const auto*            record = Find(a_actor, true);
+			if (!record) {
+				return static_cast<int>(Paths::Block::kBadNode);
+			}
+			const auto block = book.EquipAny(a_actor, a_slot, static_cast<Paths::Ability>(a_ability));
+			if (block == Paths::Block::kNone) {
+				const auto& carried = record->loadout;
+				Log("{} carries [{}] [{}] [{}] whatever their role.", NameOf(a_actor), Paths::Info(carried[0]).name, Paths::Info(carried[1]).name,
+					Paths::Info(carried[2]).name);
+			}
+			return static_cast<int>(block);
+		}
+
+		bool SetShift(std::uint32_t a_actor, std::int32_t a_health, std::int32_t a_magicka, std::int32_t a_stamina) override
+		{
+			const std::scoped_lock guard(storeLock);
+			if (!Find(a_actor, true) || !book.SetShift(a_actor, { a_health, a_magicka, a_stamina })) {
+				return false;
+			}
+			Log("{}'s vitals moved: {:+} health, {:+} magicka, {:+} stamina.", NameOf(a_actor), a_health, a_magicka, a_stamina);
+			return true;
 		}
 	} api;
 

@@ -7,6 +7,8 @@ Pools Of(RE::FormID actor);
 Pools Effective(RE::FormID actor);
 void BeginBattle(RE::Actor* actor,const Orders& orders);
 void EndBattle();
+// Between the bow and the steel in their pool, by how near the fight is.
+void SwapWeapons(RE::Actor* actor);
 bool Locked(RE::FormID actor);
 const Orders* BattleOrders(RE::FormID actor,const Orders& saved);
 std::string EquipBattle(RE::Actor* actor);

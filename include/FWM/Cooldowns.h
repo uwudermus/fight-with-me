@@ -26,7 +26,8 @@ namespace FWM::Cooldowns
 	inline constexpr std::uint8_t kTaunt = 0x80;
 	inline constexpr std::uint8_t kHeal = 0x81;
 	inline constexpr std::uint8_t kRejuvenate = 0x82;
-	inline constexpr std::uint8_t kSpecial = 0x83;
+	inline constexpr std::uint8_t kSpecial = 0x83;       // older saves: one wait for whichever special
+	inline constexpr std::uint8_t kSpecialFirst = 0x90;  // and now one each: this plus the Special
 
 	// No ability waits longer; a saved wait past it is a damaged record.
 	inline constexpr float kLongest = 3600.0f;

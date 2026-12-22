@@ -31,16 +31,19 @@ namespace FWM::Party
 			float taunt{ 0.0f }, tauntLength{ 0.0f };
 			float heal{ 0.0f };
 			float rejuvenate{ 0.0f }, rejuvenateLength{ 0.0f };
-			float special{ 0.0f }, specialLength{ 0.0f };
+			decltype(Member::specialReady) special{}, specialLength{};
 
-			[[nodiscard]] bool Running() const { return taunt > 0.0f || heal > 0.0f || rejuvenate > 0.0f || special > 0.0f; }
+			[[nodiscard]] bool Running() const { return taunt > 0.0f || heal > 0.0f || rejuvenate > 0.0f ||
+				std::any_of(special.begin(), special.end(), [](float a_left) { return a_left > 0.0f; }); }
 
 			void Down(float a_seconds)
 			{
 				taunt = Cooldowns::Down(taunt, a_seconds);
 				heal = Cooldowns::Down(heal, a_seconds);
 				rejuvenate = Cooldowns::Down(rejuvenate, a_seconds);
-				special = Cooldowns::Down(special, a_seconds);
+				for (auto& left : special) {
+					left = Cooldowns::Down(left, a_seconds);
+				}
 			}
 		};
 		std::unordered_map<RE::FormID, Waits> away;
@@ -60,7 +63,9 @@ namespace FWM::Party
 			a_member.rejuvenateReady = a_waits.rejuvenate;
 			a_member.rejuvenateCooldown = std::max(a_member.rejuvenateCooldown, a_waits.rejuvenateLength);
 			a_member.specialReady = a_waits.special;
-			a_member.specialCooldown = std::max(a_member.specialCooldown, a_waits.specialLength);
+			for (std::size_t i = 0; i < a_waits.specialLength.size(); ++i) {
+				a_member.specialCooldown[i] = std::max(a_member.specialCooldown[i], a_waits.specialLength[i]);
+			}
 		}
 
 		bool IsFollower(RE::Actor* a_actor, bool& a_summon)
@@ -246,7 +251,9 @@ namespace FWM::Party
             member.tauntReady = Cooldowns::Down(member.tauntReady, recovered);
 			member.healReady = Cooldowns::Down(member.healReady, recovered);
 			member.rejuvenateReady = Cooldowns::Down(member.rejuvenateReady, recovered);
-			member.specialReady = Cooldowns::Down(member.specialReady, recovered);
+			for (auto& left : member.specialReady) {
+				left = Cooldowns::Down(left, recovered);
+			}
 		}
 		std::erase_if(away, [seconds](auto& a_entry) {
 			a_entry.second.Down(seconds);
@@ -267,7 +274,9 @@ namespace FWM::Party
 			one(Cooldowns::kTaunt, a_waits.taunt, a_waits.tauntLength);
 			one(Cooldowns::kHeal, a_waits.heal, a_waits.heal);
 			one(Cooldowns::kRejuvenate, a_waits.rejuvenate, a_waits.rejuvenateLength);
-			one(Cooldowns::kSpecial, a_waits.special, a_waits.specialLength);
+			for (std::size_t i = 1; i < a_waits.special.size(); ++i) {
+				one(static_cast<std::uint8_t>(Cooldowns::kSpecialFirst + i), a_waits.special[i], a_waits.specialLength[i]);
+			}
 		};
 		for (const auto& member : members) {
 			if (!member.summon) {
@@ -297,12 +306,14 @@ namespace FWM::Party
 				waits.rejuvenate = wait.left;
 				waits.rejuvenateLength = wait.length;
 				break;
-			case Cooldowns::kSpecial:
-				waits.special = wait.left;
-				waits.specialLength = wait.length;
-				break;
 			default:
-				continue;  // a path ability's: Arts keeps those
+				if (wait.key > Cooldowns::kSpecialFirst && static_cast<std::size_t>(wait.key - Cooldowns::kSpecialFirst) < waits.special.size()) {
+					const auto which = static_cast<std::size_t>(wait.key - Cooldowns::kSpecialFirst);
+					waits.special[which] = wait.left;
+					waits.specialLength[which] = wait.length;
+					break;
+				}
+				continue;  // a path ability's: Arts keeps those. An older save's one special wait is let go
 			}
 			if (member) {
 				HandBack(*member, waits);
@@ -391,6 +402,12 @@ namespace FWM::Party
 		const auto it = orders.find(a_id);
         if(it!=orders.end())if(auto* battle=Loadouts::BattleOrders(a_id,it->second))return battle;
 		return it != orders.end() ? &it->second : nullptr;
+	}
+
+	Role AssignedRole(RE::FormID a_id)
+	{
+		const auto it = orders.find(a_id);
+		return it != orders.end() ? it->second.role : Role::kFighter;
 	}
 
 	void SetOrders(RE::FormID a_id, const Orders& a_orders)

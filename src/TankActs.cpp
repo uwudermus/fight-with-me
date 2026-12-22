@@ -61,7 +61,7 @@ namespace FWM::TankActs
 		bool StillCarries(RE::FormID id, Paths::Ability ability)
 		{
 			const auto* orders = Party::FindOrders(id);
-			return Party::Find(id) && orders && orders->role == Role::kTank && PathsLink::KitOf(id, orders->role).Carries(ability);
+			return Party::Find(id) && orders && PathsLink::KitOf(id, orders->role).Carries(ability);
 		}
 
         // Combat calls Actor's modifier implementation directly, bypassing the

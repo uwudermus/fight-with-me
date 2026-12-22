@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FWM/Paths.h"
 #include "FWM/Cooldowns.h"
 #include "FWM/Orders.h"
 
@@ -101,9 +102,11 @@ namespace FWM::Party
 		bool leashMoved{ false };  // a bodyguard run moved the leash: put it back once it is over
 
 		// The role's special: bodyguard, volley, war cry, ward or disarm.
-		bool  specialRequested{ false };
-		float specialReady{ 0.0f };     // seconds until it can be used again
-		float specialCooldown{ 0.0f };  // length of the last cooldown, for the menu
+		// A hybrid can carry several at once, so each has a clock of its own, by Special.
+		bool           specialRequested{ false };
+		Paths::Ability specialAsked{ Paths::Ability::kNone };  // which was asked for; kNone: whichever they carry
+		std::array<float, static_cast<std::size_t>(Special::kCount)> specialReady{};     // seconds until it can be used again
+		std::array<float, static_cast<std::size_t>(Special::kCount)> specialCooldown{};  // length of the last cooldown, for the menu
 		float guardFor{ 0.0f };         // bodyguard: seconds left at your side
 		RE::ActorHandle burstTarget;    // volley: arrows still to loose at one enemy, in quick succession
 		int             burstLeft{ 0 };
@@ -142,6 +145,8 @@ namespace FWM::Party
     [[nodiscard]] bool CanHaveRole(RE::Actor* a_actor);
     [[nodiscard]] bool CanHaveRole(RE::FormID a_id);
 	[[nodiscard]] const Orders* FindOrders(RE::FormID a_id);
+	// The role the player gave them, whatever they are fighting as.
+	[[nodiscard]] Role AssignedRole(RE::FormID a_id);
 	void                        SetOrders(RE::FormID a_id, const Orders& a_orders);
 
 	[[nodiscard]] std::vector<std::pair<std::uint32_t, Orders>> SavedOrders();

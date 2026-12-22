@@ -94,10 +94,12 @@ namespace FWM::ArcherAmmo
         std::unordered_map<RE::FormID, float> next;
         for (auto& member : Party::Members()) {
             const auto* orders = Party::FindOrders(member.id);
-            if (!member.CanTakeRole() || !orders || orders->role != Role::kArcher) continue;
+            if (!member.CanTakeRole() || !orders) continue;
             auto actor = member.handle.get();
             const auto kit = PathsLink::KitOf(member.id, orders->role);
             if (!Game::Usable(actor.get()) || actor->IsPlayerRef() || !kit.tree) continue;
+            // An archer, or anyone with points on the Arrow: their bow never runs dry either.
+            if (orders->role != Role::kArcher && (!kit.record || Paths::Spent(*kit.record, Role::kArcher) <= 0)) continue;
             next.emplace(member.id, kit.Value(Paths::Perk::kSpellTouched));
             Seed(member, actor.get(), kit.Rank(Paths::Perk::kFineArrows));
         }

@@ -1494,7 +1494,9 @@ namespace FWM::Arts
 			constexpr float kHold = 2.0f;
 			auto keep = [&](RE::ActorValue a_value, float a_amount, Perk a_perk) { Abilities::Keep(a_member.id, a_value, a_amount, kHold, Source(a_perk)); };
 			const auto opponent = Opponent(a_actor);
-			switch (a_kit.role) {
+			// Every path's traits, whatever role they play: one not bought is worth nothing.
+			for (std::size_t r = 0; r < Paths::kRoles; ++r) {
+			switch (static_cast<Role>(r)) {
 			case Role::kTank:
 				keep(RE::ActorValue::kDamageResist, a_kit.Value(Perk::kIronHide), Perk::kIronHide);
 				break;
@@ -1549,12 +1551,13 @@ namespace FWM::Arts
 			default:
 				break;
 			}
+			}
 		}
 
 		// Once a fight, at the brink.
 		void Brink(Party::Member& a_member, RE::Actor* a_actor, const PathsLink::Kit& a_kit, State& a_state)
 		{
-			if (a_kit.role == Role::kTank && !a_state.lastStandSpent && a_kit.Rank(Perk::kLastStand) > 0 && !a_actor->AsActorState()->IsBleedingOut() &&
+			if (!a_state.lastStandSpent && a_kit.Rank(Perk::kLastStand) > 0 && !a_actor->AsActorState()->IsBleedingOut() &&
 				Game::Fraction(a_actor, RE::ActorValue::kHealth) < 0.25f) {
 				a_state.lastStandSpent = true;
 				const float share = a_kit.Value(Perk::kLastStand) / 100.0f;
@@ -1565,7 +1568,7 @@ namespace FWM::Arts
 				Notices::Push(Trf("{} makes a last stand.", a_member.name), Notices::Kind::kTaunt, 0xF5D7, Tr("Last Stand"));
 				Log::Info("[Paths] {} makes a last stand: +{:.0f}% health, +{:.0f} armor."sv, a_member.name, share * 100.0f, Paths::kLastStandArmor);
 			}
-			if (a_kit.role == Role::kHealer && !a_state.guardianSpent && a_kit.Rank(Perk::kGuardianSpirit) > 0) {
+			if (!a_state.guardianSpent && a_kit.Rank(Perk::kGuardianSpirit) > 0) {
 				auto* player = RE::PlayerCharacter::GetSingleton();
 				if (!player->IsDead() && Game::Fraction(player, RE::ActorValue::kHealth) < Paths::kGuardianLine) {
 					a_state.guardianSpent = true;
@@ -1708,7 +1711,7 @@ namespace FWM::Arts
 					continue;
 				}
 				auto& state = StateOf(member->id);
-				if (kit.role == Role::kBruiser) {
+				{
 					if (const float momentum = kit.Value(Perk::kMomentum) / 100.0f; momentum > 0.0f) {
 						actor->AsActorValueOwner()->RestoreActorValue(RE::ActorValue::kHealth, Game::Maximum(actor.get(), RE::ActorValue::kHealth) * momentum);
 					}
@@ -2137,7 +2140,8 @@ namespace FWM::Arts
 		}
 		const auto it = states.find(a_member);
 		const auto* state = it == states.end() ? nullptr : &it->second;
-		switch (a_kit.role) {
+		for (std::size_t r = 0; r < Paths::kRoles; ++r) {
+		switch (static_cast<Role>(r)) {
 		case Role::kTank:
 			if (const int rank = a_kit.Rank(Perk::kShieldMaster); rank > 0) {
 				tweaks.bash = Paths::Value(Perk::kShieldMaster, rank);
@@ -2177,6 +2181,7 @@ namespace FWM::Arts
 			break;
 		default:
 			break;
+		}
 		}
 		return tweaks;
 	}

@@ -65,7 +65,9 @@ namespace FWM::Battle
 			kInvest,      // a leftover point straight into a mastered path's bonus
 			kDivest,      // one back out of it
 			kDebugAbility, // temporary rank test, authorized only for Debug Mode
-            kUnlockSkald  // role/tree entry purchase, routed to the owning Paths plugin
+            kUnlockSkald, // role/tree entry purchase, routed to the owning Paths plugin
+			kShiftVitals,  // points from one of health, magicka and stamina to another
+			kUnshiftVitals  // all of them back where they were
 		};
 
 		Type        type{ Type::kSetOrders };
@@ -83,6 +85,9 @@ namespace FWM::Battle
 		int            rank{ 1 };
 		std::size_t    slot{ 0 };
 		Paths::Ability ability{ Paths::Ability::kNone };
+		Vitals::Vital  from{ Vitals::Vital::kHealth };
+		Vitals::Vital  to{ Vitals::Vital::kStamina };
+		int            points{ 0 };
 	};
 
 	// From the render thread. Applied on the main thread before the next view.

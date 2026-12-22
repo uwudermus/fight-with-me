@@ -22,6 +22,7 @@
 #include "FWM/Hud.h"
 #include "FWM/Leash.h"
 #include "FWM/Leveling.h"
+#include "FWM/VitalShift.h"
 #include "FWM/Log.h"
 #include "FWM/Notices.h"
 #include "FWM/Orbs.h"
@@ -356,7 +357,7 @@ namespace FWM::Battle
 				const auto* orders = !member.CanTakeRole() ? nullptr : Party::FindOrders(member.id);
                 if(!orders) continue;
                 auto actor=member.handle.get(); if(!actor)continue;
-                if(actor->IsInCombat()){Loadouts::BeginBattle(actor.get(),*orders);orders=Party::FindOrders(member.id);}
+                if(actor->IsInCombat()){Loadouts::BeginBattle(actor.get(),*orders);if(!Skald::Performing(member.id))Loadouts::SwapWeapons(actor.get());orders=Party::FindOrders(member.id);}
                 if(!Skald::Performing(member.id))Loadouts::Enforce(actor.get(),orders->role);
                 auto pools=Loadouts::Effective(member.id);
                 if(!ChoosesSpells(orders->role)){pools[0].clear();pools[1].clear();}
@@ -1504,6 +1505,7 @@ namespace FWM::Battle
 				case Command::Type::kSpecialNow:
 					if (member) {
 						member->specialRequested = true;
+						member->specialAsked = Paths::Ability::kNone;
 						member->askedAt = ::GetTickCount64();
 					}
 					break;
@@ -1561,6 +1563,7 @@ namespace FWM::Battle
 						default:
 							if (Paths::SpecialFor(command.ability) != Special::kNone) {
 								member->specialRequested = true;
+								member->specialAsked = command.ability;
 							} else {
 								Arts::Request(member->id, command.ability);
 							}
@@ -1584,6 +1587,20 @@ namespace FWM::Battle
                         slowParts.erase(command.member);
                     }
                     break;
+				case Command::Type::kShiftVitals:
+				case Command::Type::kUnshiftVitals:
+					if (auto actor = member ? member->handle.get() : nullptr) {
+						if (fighting || InAFight()) {
+							Party::Answer(*member, Tr("Vitals are shared out after the fight."));
+							break;
+						}
+						const auto outcome = command.type == Command::Type::kUnshiftVitals ? PathsLink::Unshift(member->id) :
+						                                                                      PathsLink::Shift(member->id, VitalShift::OwnOf(actor.get()), command.from, command.to, command.points);
+						VitalShift::Refresh();
+						Party::Answer(*member, outcome.text, outcome.done);
+						slowParts.erase(command.member);
+					}
+					break;
 				case Command::Type::kLearn:
 				case Command::Type::kForget:
 				case Command::Type::kResetPath:
@@ -1930,8 +1947,10 @@ namespace FWM::Battle
 					m.rejuvenateCooldown = member.rejuvenateCooldown;
 					m.rejuvenateSeconds = Rules::RejuvenateSeconds(m.level, snapshot->tuning);
 					m.special = SpecialOf(m.orders.role);
-					m.specialReady = member.specialReady;
-					m.specialCooldown = member.specialCooldown;
+					m.specialReady = member.specialReady[static_cast<std::size_t>(m.special)];
+					m.specialCooldown = member.specialCooldown[static_cast<std::size_t>(m.special)];
+					m.own = VitalShift::OwnOf(actor.get());
+					m.fromLevels = Leveling::Given(member.id);
 					m.guarding = member.guardFor > 0.0f;
 					if (const auto progress = Leveling::Find(member.id)) {
 						m.leveling = true;
@@ -1958,7 +1977,7 @@ namespace FWM::Battle
 						m.unlimited = progress->unlimited;
 						m.unlimitedAllowed = PathsLink::UnlimitedAllowed();
 						const auto kit = PathsLink::KitOf(member.id, m.orders.role);
-						for (std::size_t s = 0; s < Paths::kSlots; ++s) {
+						for (std::size_t s = 0; s < Paths::kLoadout; ++s) {
 							auto&      carried = m.carried[s];
 							const auto ability = kit.slots[s];
 							carried.ability = ability;
@@ -1976,9 +1995,9 @@ namespace FWM::Battle
 								carried.cooldown = member.rejuvenateCooldown > 0.0f ? member.rejuvenateCooldown : kit.Cooldown(ability);
 								break;
 							default:
-								if (Paths::SpecialFor(ability) != Special::kNone) {
-									carried.ready = member.specialReady;
-									carried.cooldown = member.specialCooldown > 0.0f ? member.specialCooldown : kit.Cooldown(ability);
+								if (const auto which = static_cast<std::size_t>(Paths::SpecialFor(ability)); which != 0) {
+									carried.ready = member.specialReady[which];
+									carried.cooldown = member.specialCooldown[which] > 0.0f ? member.specialCooldown[which] : kit.Cooldown(ability);
 								} else {
 									const auto clock = Arts::ClockOf(member.id, ability);
 									carried.ready = clock.ready;
@@ -2168,6 +2187,7 @@ namespace FWM::Battle
 				Leveling::Refresh();
 				PathsLink::Refresh();
 				PathBonus::Publish();
+				VitalShift::Refresh();
 			} else {
 				Leveling::Refresh();  // without Path of the Companion: an older save's levels go back to their own
 			}
@@ -2330,6 +2350,7 @@ namespace FWM::Battle
 		Sight::Reset();
 		Traits::Reset();
 		Leveling::Reset();
+		VitalShift::Clear();
         Skald::Clear();
 		Arts::Reset();
 		PathBonus::Clear();
