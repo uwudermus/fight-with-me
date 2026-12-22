@@ -143,6 +143,14 @@ if(FWM_BUILD_TESTS)
 	endif()
 	add_test(NAME FightWithMePathsTests COMMAND FightWithMePathsTests)
 
+	add_executable(FightWithMeHybridTests tests/HybridTests.cpp src/Paths.cpp src/Text.cpp)
+	target_compile_features(FightWithMeHybridTests PRIVATE cxx_std_23)
+	target_include_directories(FightWithMeHybridTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+	if(MSVC)
+		target_compile_options(FightWithMeHybridTests PRIVATE ${FWM_MSVC_OPTIONS})
+	endif()
+	add_test(NAME FightWithMeHybridTests COMMAND FightWithMeHybridTests)
+
 	# Tank rescue thresholds and final health-loss sharing are independent of game state.
 	add_executable(FightWithMeTankTests tests/TankPolicyTests.cpp)
 	target_compile_features(FightWithMeTankTests PRIVATE cxx_std_23)

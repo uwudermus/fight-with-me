@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FWM/Vitals.h"
 #include "FWM/Orders.h"
 
 #include <array>
@@ -82,7 +83,8 @@ namespace FWM::Paths
 	inline constexpr std::uint32_t kGlyphLingeringVerse = 0xEF1D;
 	inline constexpr std::uint32_t kGlyphOldTongue = 0xEF1E;
 	constexpr bool IsSkaldGlyph(std::uint32_t glyph) { return glyph >= kGlyphFervor && glyph <= kGlyphOldTongue; }
-	inline constexpr std::size_t kSlots = 2;
+	inline constexpr std::size_t kSlots = 2;    // carried on one path: the Skald's, and older saves'
+	inline constexpr std::size_t kLoadout = 3;  // carried in all by a hybrid, from any mix of paths
 
 	struct AbilityInfo
 	{
@@ -524,6 +526,8 @@ namespace FWM::Paths
 		std::array<std::array<Ability, kSlots>, kRoles>      slots{};  // what each path carries into a fight
 		std::uint16_t                                        peak{ 0 };  // highest level seen
 		std::array<std::uint16_t, kRoles>                    bonus{};  // points put straight into each path's bonus
+		std::array<Ability, kLoadout>                        loadout{};  // carried whatever their role, from any path but the Skald's
+		Vitals::Shift                                        shift{};  // health, magicka and stamina moved between them by the player
 
 		friend bool operator==(const Record&, const Record&) = default;
 	};
@@ -596,6 +600,17 @@ namespace FWM::Paths
 	// Carries an ability in a slot. Already carried in the other slot, the two swap places.
 	Block Equip(Record& a_record, Role a_role, std::size_t a_slot, Ability a_ability);
 
+	// --- Hybrids ---
+	// Every ability and perk belongs to one path. The path it is on, or kCount for none.
+	[[nodiscard]] Role HomeOf(Ability a_ability);
+	[[nodiscard]] Role HomeOf(Perk a_perk);
+	// The rank bought on its own path, whatever role is being played.
+	[[nodiscard]] int RankAnywhere(const Record& a_record, Perk a_perk);
+	[[nodiscard]] int RankAnywhere(const Record& a_record, Ability a_ability);
+	// Carries an ability from any path but the Skald's. Already carried, the two swap places.
+	// Ability::kNone empties the slot.
+	Block EquipAny(Record& a_record, std::size_t a_slot, Ability a_ability);
+
 	// A leftover point straight into a mastered path's bonus. a_room is how many more the bonus
 	// still takes (Fight With Me knows what a point is worth and where the bonus stops).
 	[[nodiscard]] Block CanInvest(const Record& a_record, Role a_role, int a_earned, int a_room);
@@ -626,7 +641,7 @@ namespace FWM::Paths
 	// gains, loses or reorders nodes still loads; run Repair after. Version 2 adds the bonus
 	// points after every entry, where version 1 readers never look.
 	// Version 3 resets older investments once, retaining earned levels and refunding all points.
-	inline constexpr std::uint32_t kRecordVersion = 5;
+	inline constexpr std::uint32_t kRecordVersion = 6;  // 6: the shared loadout and the shifted vitals
 	using Entry = std::pair<std::uint32_t, Record>;
 	[[nodiscard]] std::vector<std::uint8_t> Encode(std::span<const Entry> a_entries);
 	[[nodiscard]] std::vector<Entry>        Decode(std::span<const std::uint8_t> a_bytes, std::uint32_t a_version);
@@ -662,6 +677,8 @@ namespace FWM::Paths
 		Block Forget(std::uint32_t a_id, Role a_role, std::size_t a_node);
 		Block Reset(std::uint32_t a_id, Role a_role);
 		Block Equip(std::uint32_t a_id, Role a_role, std::size_t a_slot, Ability a_ability);
+		Block EquipAny(std::uint32_t a_id, std::size_t a_slot, Ability a_ability);
+		bool  SetShift(std::uint32_t a_id, const Vitals::Shift& a_shift);
 		Block Invest(std::uint32_t a_id, Role a_role, int a_room);
 		Block Divest(std::uint32_t a_id, Role a_role);
 		// Switched on, their record as it is now is kept aside; switched off, they go back to it.

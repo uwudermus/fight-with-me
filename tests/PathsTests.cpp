@@ -76,7 +76,8 @@ namespace
         CHECK(!after.Find(42)->skaldUnlocked && after.Unspent(42)==40);
         CHECK(after.Find(42)->slots[6][0]==Ability::kNone);
         // A corrupt unlock tail must never invent a free unlock, or discard earlier valid trees.
-        auto cut=bytes;cut.pop_back();
+        // Past the unlocks: the shared loadouts and shifts, 4 bytes and 20 for each companion.
+        auto cut=bytes;cut.resize(cut.size()-24);cut.pop_back();
         auto partial=Decode(cut,kRecordVersion);
         CHECK(partial.size()==1);
         CHECK(!partial[0].second.skaldUnlocked && Spent(partial[0].second,Role::kSkald)==0);
@@ -940,8 +941,9 @@ namespace
 		CHECK(out[1].first == 0xFE000801u && out[1].second == b);
 		// Short or unknown data loads what it can and never reads past the end. The last four bytes
 		// are the unlock count, preceded by the bonus count (both empty here).
+		// After those come the shared loadouts and shifts: 4 bytes and 20 for each companion.
 		auto cut = bytes;
-		cut.resize(cut.size() - 8 - 3);
+		cut.resize(cut.size() - 44 - 8 - 3);
 		CHECK(Decode(cut, kRecordVersion).size() == 1);
 		auto trailer = bytes;
 		trailer.resize(trailer.size() - 2);

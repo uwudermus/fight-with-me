@@ -112,6 +112,31 @@ namespace FWM::Paths
 			}
 		}
 
+		// Whatever is no longer learned, or carried twice, leaves the shared loadout.
+		void CleanLoadout(Record& a_record)
+		{
+			auto& carried = a_record.loadout;
+			for (std::size_t s = 0; s < kLoadout; ++s) {
+				const bool twice = std::find(carried.begin(), carried.begin() + static_cast<std::ptrdiff_t>(s), carried[s]) != carried.begin() + static_cast<std::ptrdiff_t>(s);
+				if (carried[s] != Ability::kNone && (twice || HomeOf(carried[s]) == Role::kSkald || RankAnywhere(a_record, carried[s]) < 1)) {
+					carried[s] = Ability::kNone;
+				}
+			}
+		}
+
+		// Into the first empty slot, if there is one and it is not carried yet.
+		void Offer(Record& a_record, Ability a_ability)
+		{
+			auto& carried = a_record.loadout;
+			if (a_ability == Ability::kNone || HomeOf(a_ability) == Role::kSkald || RankAnywhere(a_record, a_ability) < 1 ||
+				std::find(carried.begin(), carried.end(), a_ability) != carried.end()) {
+				return;
+			}
+			if (const auto empty = std::find(carried.begin(), carried.end(), Ability::kNone); empty != carried.end()) {
+				*empty = a_ability;
+			}
+		}
+
 		struct Ranks
 		{
 			float r1{ 0.0f }, r2{ 0.0f }, r3{ 0.0f };
@@ -382,6 +407,63 @@ namespace FWM::Paths
 		return node && node->kind == Kind::kBranch ? IndexOf(a_role, node->ability) : -1;
 	}
 
+	Role HomeOf(Ability a_ability)
+	{
+		for (std::size_t r = 0; r < kRoles && a_ability != Ability::kNone; ++r) {
+			if (IndexOf(static_cast<Role>(r), a_ability) >= 0) {
+				return static_cast<Role>(r);
+			}
+		}
+		return Role::kCount;
+	}
+
+	Role HomeOf(Perk a_perk)
+	{
+		for (std::size_t r = 0; r < kRoles && a_perk != Perk::kNone; ++r) {
+			if (IndexOf(static_cast<Role>(r), a_perk) >= 0) {
+				return static_cast<Role>(r);
+			}
+		}
+		return Role::kCount;
+	}
+
+	int RankAnywhere(const Record& a_record, Perk a_perk)
+	{
+		const auto home = HomeOf(a_perk);
+		return home == Role::kCount ? 0 : Rank(a_record, home, a_perk);
+	}
+
+	int RankAnywhere(const Record& a_record, Ability a_ability)
+	{
+		const auto home = HomeOf(a_ability);
+		return home == Role::kCount ? 0 : Rank(a_record, home, a_ability);
+	}
+
+	Block EquipAny(Record& a_record, std::size_t a_slot, Ability a_ability)
+	{
+		if (a_slot >= kLoadout) {
+			return Block::kBadNode;
+		}
+		auto& carried = a_record.loadout;
+		if (a_ability == Ability::kNone) {
+			carried[a_slot] = Ability::kNone;
+			return Block::kNone;
+		}
+		const auto home = HomeOf(a_ability);
+		if (home == Role::kCount || home == Role::kSkald) {
+			return Block::kBadNode;  // songs need the lute in both hands: they stay the Skald's
+		}
+		if (RankAnywhere(a_record, a_ability) < 1) {
+			return Block::kNotLearned;
+		}
+		if (const auto was = std::find(carried.begin(), carried.end(), a_ability); was != carried.end()) {
+			std::swap(*was, carried[a_slot]);
+		} else {
+			carried[a_slot] = a_ability;
+		}
+		return Block::kNone;
+	}
+
 	std::array<Ability, kSlots> Defaults(Role a_role)
 	{
 		std::array<Ability, kSlots> out{};
@@ -588,6 +670,9 @@ namespace FWM::Paths
 		if (block == Block::kNone) {
 			++RankAt(a_record, a_role, a_index);
 			FillSlots(a_record, a_role);
+			if (const auto& node = PathOf(a_role)[a_index]; node.kind == Kind::kAbility && RankAt(a_record, a_role, a_index) == 1) {
+				Offer(a_record, node.ability);  // newly learned: carried at once if there is room
+			}
 		}
 		return block;
 	}
@@ -598,6 +683,7 @@ namespace FWM::Paths
 		if (block == Block::kNone) {
 			--RankAt(a_record, a_role, a_index);
 			FillSlots(a_record, a_role);
+			CleanLoadout(a_record);
 		}
 		return block;
 	}
@@ -614,6 +700,7 @@ namespace FWM::Paths
 		a_record.slots[r] = Defaults(a_role);
 		a_record.bonus[r] = 0;
         if(a_role==Role::kSkald) a_record.skaldUnlocked=false;
+		CleanLoadout(a_record);
 	}
 
 	Block CanInvest(const Record& a_record, Role a_role, int a_earned, int a_room)
@@ -681,12 +768,17 @@ namespace FWM::Paths
 	{
 		const auto peak = std::max(a_record.peak, a_before.peak);
 		const auto slots = a_record.slots;
+		const auto loadout = a_record.loadout;
+		const auto shift = a_record.shift;
 		a_record = a_before;
 		a_record.slots = slots;
+		a_record.loadout = loadout;
+		a_record.shift = shift;
 		a_record.peak = peak;
 		for (std::size_t r = 0; r < kRoles; ++r) {
 			FillSlots(a_record, static_cast<Role>(r));
 		}
+		CleanLoadout(a_record);
 	}
 
 	bool Repair(Record& a_record, int a_earned, bool a_debug)
@@ -700,6 +792,7 @@ namespace FWM::Paths
 				for (std::size_t i=0; i<kNodes; ++i) a_record.ranks[r][i]=std::clamp(a_record.ranks[r][i],path[i].base,path[i].most);
 				FillSlots(a_record,role);
 			}
+			CleanLoadout(a_record);
 			return a_record != before;
 		}
 		for (std::size_t r = 0; r < kRoles; ++r) {
@@ -774,6 +867,7 @@ namespace FWM::Paths
 				Reset(a_record, role);
 			}
 		}
+		CleanLoadout(a_record);
 		return !(a_record == before);
 	}
 
@@ -856,6 +950,18 @@ namespace FWM::Paths
         for(const auto& entry:a_entries) if(entry.second.skaldUnlocked)++unlocked;
         put(unlocked,4);
         for(const auto& entry:a_entries) if(entry.second.skaldUnlocked)put(entry.first,4);
+		// The shared loadout and what was moved between their vitals, for everyone.
+		put(static_cast<std::uint32_t>(a_entries.size()), 4);
+		for (const auto& [id, record] : a_entries) {
+			put(id, 4);
+			put(static_cast<std::uint32_t>(kLoadout), 1);
+			for (const auto ability : record.loadout) {
+				put(static_cast<std::uint32_t>(ability), 1);
+			}
+			put(static_cast<std::uint32_t>(record.shift.health), 4);
+			put(static_cast<std::uint32_t>(record.shift.magicka), 4);
+			put(static_cast<std::uint32_t>(record.shift.stamina), 4);
+		}
 		return out;
 	}
 
@@ -928,6 +1034,30 @@ namespace FWM::Paths
             for(std::uint32_t n=0;n<unlocked && ok;++n){const auto id=get(4);if(!ok)break;for(auto& entry:out)if(entry.first==id)entry.second.skaldUnlocked=true;}
             if(!ok)for(auto& entry:out)Reset(entry.second,Role::kSkald);
         }
+		const bool hybrid = ok && a_version >= 6;
+		if (hybrid) {
+			const auto all = get(4);
+			for (std::uint32_t n = 0; n < all && ok; ++n) {
+				const auto                    id = get(4);
+				const auto                    count3 = get(1);
+				std::array<Ability, kLoadout> carried{};
+				for (std::uint32_t s = 0; s < count3 && ok; ++s) {
+					const auto ability = get(1);
+					if (s < kLoadout && ability < kAbilityCount) {
+						carried[s] = static_cast<Ability>(ability);
+					}
+				}
+				Vitals::Shift shift;
+				shift.health = static_cast<std::int32_t>(get(4));
+				shift.magicka = static_cast<std::int32_t>(get(4));
+				shift.stamina = static_cast<std::int32_t>(get(4));
+				const auto entry = std::find_if(out.begin(), out.end(), [id](const Entry& a_entry) { return a_entry.first == id; });
+				if (ok && entry != out.end()) {
+					entry->second.loadout = carried;
+					entry->second.shift = Vitals::Balanced(shift) ? shift : Vitals::Shift{};
+				}
+			}
+		}
 		if (a_version < 3) {
 			// Both active records and unlimited-point snapshots migrate, so old ranks cannot return.
 			for (auto& [id, record] : out) {
@@ -946,6 +1076,16 @@ namespace FWM::Paths
                 FillSlots(record, Role::kHealer);
             }
         }
+		if (!hybrid) {
+			// From before hybrids: what each path carried, first slots first, while there is room.
+			for (auto& [id, record] : out) {
+				for (std::size_t s = 0; s < kSlots; ++s) {
+					for (std::size_t r = 0; r < kRoles; ++r) {
+						Offer(record, record.slots[r][s]);
+					}
+				}
+			}
+		}
 		return out;
 	}
 
@@ -1039,6 +1179,22 @@ namespace FWM::Paths
 	{
 		const auto it = records.find(a_id);
 		return it == records.end() ? Block::kBadNode : Paths::Equip(it->second, a_role, a_slot, a_ability);
+	}
+
+	Block Book::EquipAny(std::uint32_t a_id, std::size_t a_slot, Ability a_ability)
+	{
+		const auto it = records.find(a_id);
+		return it == records.end() ? Block::kBadNode : Paths::EquipAny(it->second, a_slot, a_ability);
+	}
+
+	bool Book::SetShift(std::uint32_t a_id, const Vitals::Shift& a_shift)
+	{
+		const auto it = records.find(a_id);
+		if (it == records.end() || !Vitals::Balanced(a_shift)) {
+			return false;
+		}
+		it->second.shift = a_shift;
+		return true;
 	}
 
 	Block Book::Invest(std::uint32_t a_id, Role a_role, int a_room)
