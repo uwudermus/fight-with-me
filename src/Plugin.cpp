@@ -156,7 +156,7 @@ extern "C" FIGHTWITHME_API std::int32_t FightWithMe_GetPosition(std::uint32_t a_
 EXTERN_C [[maybe_unused]] __declspec(dllexport) bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
 {
 	FWM::Log::Setup();
-	FWM::Log::Info("{} {} loading."sv, Plugin::DISPLAY_NAME, Plugin::VERSION.string("."sv));
+	FWM::Log::Info("{} {} (hybrids) loading."sv, Plugin::DISPLAY_NAME, Plugin::VERSION.string("."sv));
 
 	// false: CommonLibSSE-NG's default re-opens the log and replaces its format.
 	SKSE::Init(a_skse, false);

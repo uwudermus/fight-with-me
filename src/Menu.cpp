@@ -4796,7 +4796,6 @@ namespace FWM::Menu
 						why = Tr("Not enough perk points");
 					}
 				}
-				if(bruiserBlocked)why=Tr("Requires a two-handed melee weapon in inventory.");
                 if(path==Role::kSkald && !a_member.hasLute)why=Tr("Requires a lute in this companion inventory.");
                 // What stands in the way may need two lines; the plate grows upwards from the button's floor.
 				const float whyH = why.empty() ? 0.0f : RichText(nullptr, {}, 13.5f * a_s, why, mainW - 52.0f * a_s, 0, 0);

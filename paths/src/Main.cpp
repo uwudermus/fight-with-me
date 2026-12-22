@@ -711,7 +711,7 @@ extern "C" FIGHTWITHMEPATHS_API FightWithMePathsAPI::IPaths* FightWithMePaths_Ge
 EXTERN_C [[maybe_unused]] __declspec(dllexport) bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_skse)
 {
 	FWM::Log::Setup(L"FightWithMePaths");
-	Log("Path of the Companions {} loading; trees {:08X}.", kVersion.string("."sv), Paths::Signature());
+	Log("Path of the Companions {} (hybrids) loading; trees {:08X}.", kVersion.string("."sv), Paths::Signature());
 	SKSE::Init(a_skse, false);
 	if (REL::Module::IsVR()) {
 		Log("Skyrim VR is not supported.");

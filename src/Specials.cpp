@@ -517,16 +517,16 @@ namespace FWM::Specials
 			}
 			// On a path, every special they carry; without one, the role's own.
 			const auto kit = PathsLink::KitOf(member.id, orders->role);
-			const auto specials = kit.tree ? CarriedSpecials(kit) : std::vector<Special>{ SpecialOf(orders->role) };
+			const auto carried = kit.tree ? CarriedSpecials(kit) : std::vector<Special>{ SpecialOf(orders->role) };
 			member.guardFor = 0.0f;
 			const auto wanted = member.specialAsked;
-			if (asked && std::none_of(specials.begin(), specials.end(), [&](Special a_special) {
+			if (asked && std::none_of(carried.begin(), carried.end(), [&](Special a_special) {
 					return a_special != Special::kNone && (wanted == Paths::Ability::kNone || Paths::AbilityOf(a_special) == wanted);
 				})) {
 				answer(Tr("They carry no special ability right now."));
 				continue;
 			}
-			for (const auto special : specials) {
+			for (const auto special : carried) {
 			if (special == Special::kNone) {
 				continue;
 			}
