@@ -1,0 +1,48 @@
+name: Compilar
+on:
+  push:
+    branches: [hibridos]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: vcpkg
+        shell: pwsh
+        run: |
+          git clone -q https://github.com/microsoft/vcpkg C:\vcpkg
+          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          "VCPKG_ROOT=C:\vcpkg" >> $env:GITHUB_ENV
+          "VCPKG_DEFAULT_BINARY_CACHE=C:\vcpkg-cache" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force C:\vcpkg-cache | Out-Null
+      - uses: actions/cache@v4
+        with:
+          path: C:\vcpkg-cache
+          key: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+      - name: Compilar
+        shell: pwsh
+        run: |
+          cmake --preset skyrim
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build/skyrim --config Release --parallel 4 -- /nologo /v:m
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Probar
+        shell: pwsh
+        run: ctest --test-dir build/skyrim -C Release --output-on-failure
+      - name: Empaquetar
+        shell: pwsh
+        run: |
+          $o = 'salida/SKSE/Plugins'
+          New-Item -ItemType Directory -Force "$o/FightWithMe/Translations" | Out-Null
+          Copy-Item build/skyrim/Release/FightWithMe.dll, build/skyrim/Release/FightWithMePaths.dll $o
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hibridos
+          path: salida
+          if-no-files-found: error
