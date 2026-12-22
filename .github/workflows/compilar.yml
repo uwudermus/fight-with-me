@@ -30,11 +30,25 @@ jobs:
         run: |
           cmake --preset skyrim
           if ($LASTEXITCODE) { exit 1 }
-          cmake --build build/skyrim --config Release --parallel 4 -- /nologo /v:m
-          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build/skyrim --config Release --parallel 4 -- /nologo /v:m 2>&1 | Tee-Object build.log | Out-Host
+          $fallo = $LASTEXITCODE
+          if ($fallo) {
+            $lineas = Select-String -Path build.log -Pattern '(error|fatal error|warning) [A-Z]+[0-9]+' | ForEach-Object { $_.Line.Trim() } | Select-Object -Unique
+            for ($i = 0; $i -lt [Math]::Min($lineas.Count, 72); $i += 8) {
+              $t = ($lineas[$i..([Math]::Min($i + 7, $lineas.Count - 1))] | ForEach-Object { $_.Replace("$pwd\", '').Substring(0, [Math]::Min(420, $_.Replace("$pwd\", '').Length)) }) -join '%0A'
+              Write-Output "::error::$t"
+            }
+            exit 1
+          }
       - name: Probar
         shell: pwsh
-        run: ctest --test-dir build/skyrim -C Release --output-on-failure
+        run: |
+          ctest --test-dir build/skyrim -C Release --output-on-failure 2>&1 | Tee-Object test.log | Out-Host
+          if ($LASTEXITCODE) {
+            $t = (Select-String -Path test.log -Pattern 'FAIL|Failed|\*\*\*' | Select-Object -First 25 | ForEach-Object { $_.Line.Trim() }) -join '%0A'
+            Write-Output "::error::$t"
+            exit 1
+          }
       - name: Empaquetar
         shell: pwsh
         run: |
